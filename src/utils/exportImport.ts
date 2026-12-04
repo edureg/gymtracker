@@ -481,7 +481,7 @@ export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endS
 
 export function exportJSON(currentRoutine: RoutineConfig, startStr?: string, endStr?: string, action: 'share' | 'download' = 'share') {
     const dataToExport: any = {
-        version: "v12.1",
+        version: "v12.2",
         routine: currentRoutine,
         master_exercises: getMasterExercises(),
         logs: {}
