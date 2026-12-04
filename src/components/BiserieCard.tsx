@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Check, History, Pen, Target, X } from 'lucide-react';
 import { Exercise, SupersetGroup, DayLog } from '../types';
 import { getLastSessionData } from '../utils/storage';
-import { formatDateDMY, formatTargetSummary } from '../utils/routineBlocks';
+import { formatDateDMY, formatDropsChain, formatTargetSummary, normalizeDropSets } from '../utils/routineBlocks';
+import DropSetRows from './DropSetRows';
 
 interface Props {
   key?: React.Key;
@@ -90,6 +91,8 @@ export default function BiserieCard({
           const targetSummary = formatTargetSummary(ex);
           const isEditingThisTarget = editingTargetExId === ex.id;
           const exRounds = Math.max(1, ex.sets || 1);
+          const exDropSets = normalizeDropSets(ex.dropSets, exRounds);
+          const exDropLabel = exDropSets.length > 0 ? exDropSets.map(n => `R${n}`).join(', ') : null;
 
           return (
             <div key={ex.id} className={idx > 0 ? 'pt-3 border-t border-white/5' : ''}>
@@ -113,7 +116,15 @@ export default function BiserieCard({
                     Últ. vez: {formatDateDMY(lastSession.date)}
                   </span>
                 )}
-                {lastSession && <span className="text-gray-600" aria-hidden="true">·</span>}
+                {exDropLabel && (
+                  <>
+                    {lastSession && <span className="text-gray-600" aria-hidden="true">·</span>}
+                    <span className="text-amber-300/90 font-medium tabular-nums">
+                      Drop Set: {exDropLabel}
+                    </span>
+                  </>
+                )}
+                {(lastSession || exDropLabel) && <span className="text-gray-600" aria-hidden="true">·</span>}
 
                 {!isEditingThisTarget && (
                   <button
@@ -232,8 +243,10 @@ export default function BiserieCard({
                   const setLog = exLog[roundNumber] || {};
                   const isDone = !!setLog.done;
                   const lastSession = lastSessionsMap.get(ex.id);
+                  const isTemplateDropSet = normalizeDropSets(ex.dropSets, Math.max(1, ex.sets || 1)).includes(roundNumber);
 
                   let historyText = null;
+                  let historyDropsText = '';
                   if (lastSession && lastSession[roundNumber]) {
                     const prev = lastSession[roundNumber];
                     const parts = [];
@@ -243,13 +256,21 @@ export default function BiserieCard({
                     if (parts.length > 0) {
                       historyText = parts.join(' · ');
                     }
+                    historyDropsText = formatDropsChain(prev.drops);
                   }
 
                   return (
                     <div key={`${ex.id}_r${roundNumber}`}>
-                      <div className="text-xs text-gray-300 font-medium mb-1.5 truncate">
-                        <span className="text-emerald-400 font-semibold mr-1">{letter}</span>
-                        {ex.name}
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="text-xs text-gray-300 font-medium truncate">
+                          <span className="text-emerald-400 font-semibold mr-1">{letter}</span>
+                          {ex.name}
+                        </div>
+                        {isTemplateDropSet && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                            Drop Set
+                          </span>
+                        )}
                       </div>
 
                       <div className={`grid gap-2 items-center ${ex.hasTime ? 'grid-cols-[1fr_1fr_1fr_44px]' : 'grid-cols-[1fr_1fr_44px]'}`}>
@@ -302,9 +323,21 @@ export default function BiserieCard({
                         </button>
                       </div>
 
-                      {historyText && (
-                        <div className="text-right text-xs text-gray-500 mt-1 mr-13 flex justify-end items-center gap-1 tabular-nums" title={`Sesión anterior: ${formatDateDMY(lastSession.date)}`}>
-                          <History className="w-3 h-3" /> {historyText}
+                      <DropSetRows
+                        drops={setLog.drops}
+                        isTemplateDropSet={isTemplateDropSet}
+                        onChangeDrops={(nextDrops) => onUpdateLog(ex.id, roundNumber, 'drops', nextDrops)}
+                      />
+
+                      {(historyText || historyDropsText) && (
+                        <div className="text-right text-xs text-gray-500 mt-1 mr-13 flex flex-wrap justify-end items-center gap-1 tabular-nums" title={`Sesión anterior: ${formatDateDMY(lastSession.date)}`}>
+                          <History className="w-3 h-3 shrink-0" />
+                          {historyText && <span>{historyText}</span>}
+                          {historyDropsText && (
+                            <span className="text-amber-300/80">
+                              {historyText ? `→ ${historyDropsText}` : `Drop: ${historyDropsText}`}
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>

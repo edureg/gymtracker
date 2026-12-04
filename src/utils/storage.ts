@@ -93,8 +93,8 @@ export function getLastSessionData(exerciseId: string, exerciseName: string, cur
         }
     });
 
-    const possibleIds = Object.keys(idToNameMap).filter(id => idToNameMap[id] === exerciseName);
-    if (!possibleIds.includes(exerciseId)) possibleIds.push(exerciseId);
+    const nameMatchedIds = Object.keys(idToNameMap).filter(id => idToNameMap[id] === exerciseName && id !== exerciseId);
+    const possibleIds = [exerciseId, ...nameMatchedIds];
 
     for (const session of pastSessions) {
         const data = JSON.parse(localStorage.getItem(session.key) || '{}');
@@ -108,7 +108,17 @@ export function getLastSessionData(exerciseId: string, exerciseName: string, cur
         }
 
         if (foundData) {
-            const hasContent = Object.keys(foundData).some(k => k !== 'note' && (foundData[k].weight || foundData[k].reps || foundData[k].time));
+            const hasContent = Object.keys(foundData).some(k => {
+                if (k === 'note') return false;
+                const entry = foundData[k];
+                if (!entry || typeof entry !== 'object') return false;
+                return Boolean(
+                    entry.weight ||
+                    entry.reps ||
+                    entry.time ||
+                    (Array.isArray(entry.drops) && entry.drops.some((d: any) => d && (d.weight || d.reps)))
+                );
+            });
             if (hasContent) {
                 return { date: session.dateStr, ...foundData };
             }

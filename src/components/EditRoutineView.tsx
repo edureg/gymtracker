@@ -9,10 +9,12 @@ import {
   Unlink,
   ArrowUp,
   ArrowDown,
-  X
+  X,
+  Pencil,
+  Check
 } from 'lucide-react';
 import { Routine, Exercise, SupersetGroup } from '../types';
-import { RoutineBlock, groupExercisesIntoBlocks } from '../utils/routineBlocks';
+import { RoutineBlock, groupExercisesIntoBlocks, normalizeDropSets } from '../utils/routineBlocks';
 import AddExerciseModal from './AddExerciseModal';
 import { motion, Reorder, useDragControls } from 'motion/react';
 
@@ -20,15 +22,138 @@ interface Props {
   routine: Routine;
   exerciseBank: Exercise[];
   onUpdate: (r: Routine) => void;
+  onRenameExercise: (exId: string, newName: string) => string | null;
   onClose: () => void;
   onDelete: () => void;
 }
+
+interface DropSetSelectorProps {
+  sets: number;
+  dropSets?: number[];
+  prefix: 'S' | 'R';
+  onChange: (nextDropSets: number[] | undefined) => void;
+}
+
+const DropSetSelector: React.FC<DropSetSelectorProps> = ({ sets, dropSets, prefix, onChange }) => {
+  const activeDrops = normalizeDropSets(dropSets, sets);
+  const toggle = (setNum: number) => {
+    const next = activeDrops.includes(setNum)
+      ? activeDrops.filter(n => n !== setNum)
+      : normalizeDropSets([...activeDrops, setNum], sets);
+    onChange(next.length > 0 ? next : undefined);
+  };
+
+  return (
+    <div className="pt-1.5 border-t border-white/5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-300/90">
+            Drop Set
+          </span>
+          <span className="text-[11px] text-gray-500">
+            {activeDrops.length > 0
+              ? `(${activeDrops.map(n => `${prefix}${n}`).join(', ')})`
+              : '(sin marcar)'}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {Array.from({ length: Math.min(sets, 12) }).map((_, idx) => {
+            const setNum = idx + 1;
+            const isSelected = activeDrops.includes(setNum);
+            return (
+              <button
+                key={setNum}
+                type="button"
+                onClick={() => toggle(setNum)}
+                title={isSelected ? `Quitar Drop Set de ${prefix}${setNum}` : `Marcar Drop Set en ${prefix}${setNum}`}
+                className={`min-w-[34px] h-8 px-2 rounded-md text-xs font-bold tabular-nums border transition-colors ${
+                  isSelected
+                    ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                    : 'bg-black/40 border-white/10 text-gray-400 hover:text-white hover:border-white/25'
+                }`}
+              >
+                {prefix}{setNum}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface InlineRenameBoxProps {
+  initialName: string;
+  onSave: (newName: string) => string | null;
+  onCancel: () => void;
+}
+
+const InlineRenameBox: React.FC<InlineRenameBoxProps> = ({ initialName, onSave, onCancel }) => {
+  const [value, setValue] = useState(initialName);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleConfirm = () => {
+    const err = onSave(value);
+    if (err) {
+      setError(err);
+    } else {
+      onCancel();
+    }
+  };
+
+  return (
+    <div className="w-full bg-black/50 border border-emerald-400/40 rounded-lg p-2.5 space-y-2">
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            if (error) setError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') handleConfirm();
+            if (e.key === 'Escape') onCancel();
+          }}
+          autoFocus
+          placeholder="Nuevo nombre del ejercicio"
+          className="flex-1 min-w-0 bg-slate-900 border border-white/20 rounded-lg py-1.5 px-2.5 text-sm font-semibold text-white focus:outline-none focus:border-emerald-400"
+        />
+        <button
+          type="button"
+          onClick={handleConfirm}
+          className="p-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 shrink-0"
+          title="Guardar nombre"
+        >
+          <Check className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="p-2 text-gray-400 hover:text-white hover:bg-white/10 rounded-lg shrink-0"
+          title="Cancelar"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <p className="text-[11px] text-gray-400">
+        Actualiza el nombre en todas las rutinas conservando todo tu historial.
+      </p>
+      {error && (
+        <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-md px-2.5 py-1.5">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
 
 interface SortableSingleProps {
   block: { type: 'single'; exercise: Exercise };
   supersetsList: SupersetGroup[];
   onRemove: (id: string) => void;
   onUpdate: (id: string, updates: Partial<Exercise>) => void;
+  onRename: (id: string, newName: string) => string | null;
   onMoveToSuperset: (exId: string, supersetId: string) => void;
 }
 
@@ -37,9 +162,11 @@ const SortableSingleItem: React.FC<SortableSingleProps> = ({
   supersetsList,
   onRemove,
   onUpdate,
+  onRename,
   onMoveToSuperset
 }) => {
   const controls = useDragControls();
+  const [isRenaming, setIsRenaming] = useState(false);
   const ex = block.exercise;
 
   return (
@@ -54,16 +181,34 @@ const SortableSingleItem: React.FC<SortableSingleProps> = ({
         </div>
 
         <div className="flex-1 min-w-0 space-y-2.5">
-          <div className="flex justify-between items-start gap-2">
-            <h3 className="text-white font-bold truncate pr-2">{ex.name}</h3>
-            <button
-              onClick={() => onRemove(ex.id)}
-              className="text-red-400/60 hover:text-red-400 p-1.5 rounded-lg hover:bg-red-400/10 transition-colors"
-              title="Quitar ejercicio de esta rutina"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
+          {isRenaming ? (
+            <InlineRenameBox
+              initialName={ex.name}
+              onSave={(newName) => onRename(ex.id, newName)}
+              onCancel={() => setIsRenaming(false)}
+            />
+          ) : (
+            <div className="flex justify-between items-start gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="text-white font-bold truncate">{ex.name}</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsRenaming(true)}
+                  className="text-gray-400 hover:text-emerald-400 p-1 rounded-md hover:bg-emerald-400/10 transition-colors shrink-0"
+                  title="Renombrar ejercicio"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <button
+                onClick={() => onRemove(ex.id)}
+                className="text-red-400/60 hover:text-red-400 p-1.5 rounded-lg hover:bg-red-400/10 transition-colors shrink-0"
+                title="Quitar ejercicio de esta rutina"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           <input
             type="text"
@@ -128,6 +273,13 @@ const SortableSingleItem: React.FC<SortableSingleProps> = ({
               </select>
             )}
           </div>
+
+          <DropSetSelector
+            sets={ex.sets}
+            dropSets={ex.dropSets}
+            prefix="S"
+            onChange={(nextDropSets) => onUpdate(ex.id, { dropSets: nextDropSets })}
+          />
         </div>
       </div>
     </Reorder.Item>
@@ -140,6 +292,7 @@ interface SortableSupersetProps {
   onUngroupSuperset: (supersetId: string) => void;
   onDeleteSuperset: (supersetId: string) => void;
   onUpdateExercise: (exId: string, updates: Partial<Exercise>) => void;
+  onRenameExercise: (exId: string, newName: string) => string | null;
   onRemoveExercise: (exId: string) => void;
   onDetachExercise: (exId: string) => void;
   onReorderMember: (supersetId: string, exId: string, direction: -1 | 1) => void;
@@ -152,12 +305,14 @@ const SortableSupersetItem: React.FC<SortableSupersetProps> = ({
   onUngroupSuperset,
   onDeleteSuperset,
   onUpdateExercise,
+  onRenameExercise,
   onRemoveExercise,
   onDetachExercise,
   onReorderMember,
   onOpenAddExerciseToSuperset
 }) => {
   const controls = useDragControls();
+  const [renamingExId, setRenamingExId] = useState<string | null>(null);
   const { superset, exercises } = block;
   const maxExerciseRounds = exercises.length > 0
     ? Math.max(...exercises.map(ex => Math.max(1, ex.sets || 1)))
@@ -245,44 +400,62 @@ const SortableSupersetItem: React.FC<SortableSupersetProps> = ({
         <div className="space-y-3 pt-3 border-t border-white/10">
           {exercises.map((ex, idx) => (
             <div key={ex.id} className="bg-black/35 border border-white/10 rounded-xl p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-semibold text-white text-sm truncate">
-                  <span className="text-emerald-400 mr-1.5">{idx + 1}.</span>
-                  {ex.name}
+              {renamingExId === ex.id ? (
+                <InlineRenameBox
+                  initialName={ex.name}
+                  onSave={(newName) => onRenameExercise(ex.id, newName)}
+                  onCancel={() => setRenamingExId(null)}
+                />
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="font-semibold text-white text-sm truncate">
+                      <span className="text-emerald-400 mr-1.5">{idx + 1}.</span>
+                      {ex.name}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRenamingExId(ex.id)}
+                      className="p-1 text-gray-400 hover:text-emerald-400 hover:bg-emerald-400/10 rounded-md shrink-0"
+                      title="Renombrar ejercicio"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => onReorderMember(superset.id, ex.id, -1)}
+                      disabled={idx === 0}
+                      className="p-1.5 text-gray-400 hover:text-white disabled:opacity-30"
+                      title="Subir en la superserie"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => onReorderMember(superset.id, ex.id, 1)}
+                      disabled={idx === exercises.length - 1}
+                      className="p-1.5 text-gray-400 hover:text-white disabled:opacity-30"
+                      title="Bajar en la superserie"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => onDetachExercise(ex.id)}
+                      className="p-1.5 text-gray-400 hover:text-amber-300"
+                      title="Sacar de la superserie (dejar suelto)"
+                    >
+                      <Unlink className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => onRemoveExercise(ex.id)}
+                      className="p-1.5 text-red-400/60 hover:text-red-400"
+                      title="Quitar ejercicio de la rutina"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => onReorderMember(superset.id, ex.id, -1)}
-                    disabled={idx === 0}
-                    className="p-1.5 text-gray-400 hover:text-white disabled:opacity-30"
-                    title="Subir en la superserie"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => onReorderMember(superset.id, ex.id, 1)}
-                    disabled={idx === exercises.length - 1}
-                    className="p-1.5 text-gray-400 hover:text-white disabled:opacity-30"
-                    title="Bajar en la superserie"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => onDetachExercise(ex.id)}
-                    className="p-1.5 text-gray-400 hover:text-amber-300"
-                    title="Sacar de la superserie (dejar suelto)"
-                  >
-                    <Unlink className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => onRemoveExercise(ex.id)}
-                    className="p-1.5 text-red-400/60 hover:text-red-400"
-                    title="Quitar ejercicio de la rutina"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+              )}
 
               <input
                 type="text"
@@ -328,6 +501,13 @@ const SortableSupersetItem: React.FC<SortableSupersetProps> = ({
                   </button>
                 </div>
               </div>
+
+              <DropSetSelector
+                sets={ex.sets}
+                dropSets={ex.dropSets}
+                prefix="R"
+                onChange={(nextDropSets) => onUpdateExercise(ex.id, { dropSets: nextDropSets })}
+              />
             </div>
           ))}
 
@@ -349,7 +529,7 @@ const SortableSupersetItem: React.FC<SortableSupersetProps> = ({
   );
 };
 
-export default function EditRoutineView({ routine, exerciseBank, onUpdate, onClose, onDelete }: Props) {
+export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRenameExercise, onClose, onDelete }: Props) {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [targetSupersetForAdd, setTargetSupersetForAdd] = useState<SupersetGroup | null>(null);
   const [isAddSupersetModalOpen, setIsAddSupersetModalOpen] = useState(false);
@@ -377,7 +557,18 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onClo
   const blocks: RoutineBlock[] = [...populatedBlocks, ...emptySupersetBlocks];
 
   const handleUpdateExercise = (exId: string, updates: Partial<Exercise>) => {
-    const newExs = routine.exercises.map(ex => ex.id === exId ? { ...ex, ...updates } : ex);
+    const newExs = routine.exercises.map(ex => {
+      if (ex.id !== exId) return ex;
+      const merged: Exercise = { ...ex, ...updates };
+      if (updates.sets !== undefined && merged.dropSets && merged.dropSets.length > 0) {
+        const cleaned = normalizeDropSets(merged.dropSets, merged.sets);
+        if (cleaned.length > 0) merged.dropSets = cleaned;
+        else delete merged.dropSets;
+      } else if ('dropSets' in updates && (!updates.dropSets || updates.dropSets.length === 0)) {
+        delete merged.dropSets;
+      }
+      return merged;
+    });
     onUpdate({ ...routine, exercises: newExs });
   };
 
@@ -505,11 +696,19 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onClo
     let newExercises = routine.exercises;
     // Update exercises that followed the base round count, preserving custom ones
     if (updates.rounds !== undefined) {
-      newExercises = routine.exercises.map(ex =>
-        ex.supersetId === supersetId && ex.isActive !== false && ex.sets === oldRounds
-          ? { ...ex, sets: updates.rounds! }
-          : ex
-      );
+      newExercises = routine.exercises.map(ex => {
+        if (ex.supersetId === supersetId && ex.isActive !== false && ex.sets === oldRounds) {
+          const nextSets = updates.rounds!;
+          const copy: Exercise = { ...ex, sets: nextSets };
+          if (copy.dropSets && copy.dropSets.length > 0) {
+            const cleaned = normalizeDropSets(copy.dropSets, nextSets);
+            if (cleaned.length > 0) copy.dropSets = cleaned;
+            else delete copy.dropSets;
+          }
+          return copy;
+        }
+        return ex;
+      });
     }
 
     onUpdate({ ...routine, supersets: newSupersets, exercises: newExercises });
@@ -649,7 +848,7 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onClo
       </div>
 
       <div className="mb-6 text-sm text-gray-400">
-        Arrastrá para reordenar ejercicios o superseries completas. Podés ajustar rondas por ejercicio y definir objetivos de peso o reps para la próxima sesión.
+        Arrastrá para reordenar ejercicios o superseries completas. Podés marcar qué series llevan Drop Set en esta rutina, renombrar ejercicios sin perder historial y definir objetivos.
       </div>
 
       <Reorder.Group axis="y" values={blocks} onReorder={handleReorderBlocks} className="space-y-4">
@@ -661,6 +860,7 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onClo
               supersetsList={supersetsList}
               onRemove={handleRemoveExercise}
               onUpdate={handleUpdateExercise}
+              onRename={onRenameExercise}
               onMoveToSuperset={handleMoveToSuperset}
             />
           ) : (
@@ -671,6 +871,7 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onClo
               onUngroupSuperset={handleUngroupSuperset}
               onDeleteSuperset={handleDeleteSuperset}
               onUpdateExercise={handleUpdateExercise}
+              onRenameExercise={onRenameExercise}
               onRemoveExercise={handleRemoveExercise}
               onDetachExercise={handleDetachExercise}
               onReorderMember={handleReorderMember}

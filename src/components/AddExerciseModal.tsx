@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Exercise } from '../types';
+import { normalizeDropSets } from '../utils/routineBlocks';
 
 interface Props {
   onClose: () => void;
@@ -27,6 +28,7 @@ export default function AddExerciseModal({
   const [hasTime, setHasTime] = useState(false);
   const [targetWeight, setTargetWeight] = useState('');
   const [targetReps, setTargetReps] = useState('');
+  const [dropSets, setDropSets] = useState<number[]>([]);
 
   const handleSelectFromBank = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
@@ -38,18 +40,37 @@ export default function AddExerciseModal({
       setHasTime(false);
       setTargetWeight('');
       setTargetReps('');
+      setDropSets([]);
       return;
     }
     const ex = exerciseBank.find(x => x.id === id);
     if (ex) {
+      const nextSets = defaultSets ?? ex.sets;
       setSelectedId(ex.id);
       setName(ex.name);
       setNotes(ex.notes || '');
-      setSets(defaultSets ?? ex.sets);
+      setSets(nextSets);
       setHasTime(ex.hasTime || false);
       setTargetWeight(ex.targetWeight || '');
       setTargetReps(ex.targetReps || '');
+      // Drop Sets son a nivel rutina, no se arrastran de otra rutina
+      setDropSets([]);
     }
+  };
+
+  const handleChangeSets = (nextSets: number) => {
+    const safeSets = Math.max(1, nextSets);
+    setSets(safeSets);
+    setDropSets(prev => normalizeDropSets(prev, safeSets));
+  };
+
+  const toggleDropSet = (setNum: number) => {
+    setDropSets(prev => {
+      if (prev.includes(setNum)) {
+        return prev.filter(n => n !== setNum);
+      }
+      return normalizeDropSets([...prev, setNum], sets);
+    });
   };
 
   const handleAdd = () => {
@@ -76,21 +97,26 @@ export default function AddExerciseModal({
       return;
     }
 
+    const safeSets = Math.max(1, sets);
+    const cleanedDrops = normalizeDropSets(dropSets, safeSets);
+
     onAdd({
       id: finalId || 'custom_' + Date.now(),
       name: name.trim(),
       notes: finalNotes,
-      sets: Math.max(1, sets),
+      sets: safeSets,
       hasTime,
       isActive: true,
       ...(supersetId ? { supersetId } : {}),
       ...(targetWeight.trim() ? { targetWeight: targetWeight.trim() } : {}),
-      ...(targetReps.trim() ? { targetReps: targetReps.trim() } : {})
+      ...(targetReps.trim() ? { targetReps: targetReps.trim() } : {}),
+      ...(cleanedDrops.length > 0 ? { dropSets: cleanedDrops } : {})
     });
     onClose();
   };
 
   const sortedBank = [...exerciseBank].sort((a, b) => a.name.localeCompare(b.name));
+  const prefix = supersetName ? 'R' : 'S';
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[1000] p-4">
@@ -180,10 +206,46 @@ export default function AddExerciseModal({
             <input
               type="number"
               value={sets}
-              onChange={e => setSets(Math.max(1, parseInt(e.target.value) || 1))}
+              onChange={e => handleChangeSets(parseInt(e.target.value) || 1)}
               min="1"
               className="w-full bg-black/30 border border-white/10 rounded-lg p-2.5 text-white tabular-nums focus:outline-none focus:border-emerald-400 min-h-[44px]"
             />
+          </div>
+
+          <div className="bg-black/25 border border-white/10 rounded-xl p-3">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-amber-300">
+                Drop Set en esta rutina (Opc.)
+              </span>
+              {dropSets.length > 0 && (
+                <span className="text-xs text-amber-400 font-semibold tabular-nums">
+                  {dropSets.map(n => `${prefix}${n}`).join(', ')}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from({ length: Math.min(sets, 12) }).map((_, idx) => {
+                const setNum = idx + 1;
+                const active = dropSets.includes(setNum);
+                return (
+                  <button
+                    key={setNum}
+                    type="button"
+                    onClick={() => toggleDropSet(setNum)}
+                    className={`min-w-[40px] h-10 px-2.5 rounded-lg text-xs font-bold tabular-nums border transition-colors ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                        : 'bg-black/40 border-white/10 text-gray-400 hover:text-white hover:border-white/25'
+                    }`}
+                  >
+                    {prefix}{setNum}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-gray-500 mt-2">
+              Marcá en qué {supersetName ? 'rondas' : 'series'} hacés bajadas de peso. Aplica únicamente a esta rutina.
+            </p>
           </div>
 
           <label className="flex items-center gap-3 cursor-pointer pt-1 min-h-[44px]">

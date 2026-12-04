@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Trash2, Pen, Check, History, ArrowUp, ArrowDown, Plus, Minus, Target, X } from 'lucide-react';
 import { Exercise } from '../types';
 import { getLastSessionData } from '../utils/storage';
-import { formatDateDMY, formatTargetSummary } from '../utils/routineBlocks';
+import { formatDateDMY, formatDropsChain, formatDropSetsSummary, formatTargetSummary, normalizeDropSets } from '../utils/routineBlocks';
+import DropSetRows from './DropSetRows';
 
 interface Props {
   key?: React.Key;
@@ -41,6 +42,8 @@ export default function ExerciseCard({
   }, [exercise.targetWeight, exercise.targetReps]);
 
   const targetSummary = formatTargetSummary(exercise);
+  const configuredDropSets = normalizeDropSets(exercise.dropSets, exercise.sets);
+  const dropSetsSummary = formatDropSetsSummary(configuredDropSets);
 
   const handleSaveTarget = () => {
     if (onUpdateTarget) {
@@ -63,8 +66,10 @@ export default function ExerciseCard({
     for (let i = 1; i <= exercise.sets; i++) {
       const setLog = dayLog[i] || {};
       const isDone = !!setLog.done;
+      const isTemplateDropSet = configuredDropSets.includes(i);
 
       let historyText = null;
+      let historyDropsText = '';
       if (lastSession && lastSession[i]) {
         const prev = lastSession[i];
         const parts = [];
@@ -74,12 +79,15 @@ export default function ExerciseCard({
         if (parts.length > 0) {
           historyText = parts.join(' · ');
         }
+        historyDropsText = formatDropsChain(prev.drops);
       }
 
       sets.push(
         <div key={i} className="mb-3">
           <div className={`grid gap-2 items-center ${exercise.hasTime ? 'grid-cols-[28px_1fr_1fr_1fr_44px]' : 'grid-cols-[28px_1fr_1fr_44px]'}`}>
-            <span className="text-sm text-gray-400 font-semibold tabular-nums">#{i}</span>
+            <span className={`text-sm font-semibold tabular-nums ${isTemplateDropSet ? 'text-amber-300' : 'text-gray-400'}`}>
+              #{i}
+            </span>
 
             <div className="relative">
               <input
@@ -130,9 +138,21 @@ export default function ExerciseCard({
             </button>
           </div>
 
-          {historyText && (
-            <div className="text-right text-xs text-gray-500 mt-1 mr-13 flex justify-end items-center gap-1 tabular-nums" title={`Sesión anterior: ${formatDateDMY(lastSession.date)}`}>
-              <History className="w-3 h-3" /> {historyText}
+          <DropSetRows
+            drops={setLog.drops}
+            isTemplateDropSet={isTemplateDropSet}
+            onChangeDrops={(nextDrops) => onUpdateLog(i, 'drops', nextDrops)}
+          />
+
+          {(historyText || historyDropsText) && (
+            <div className="text-right text-xs text-gray-500 mt-1 mr-13 flex flex-wrap justify-end items-center gap-1 tabular-nums" title={`Sesión anterior: ${formatDateDMY(lastSession.date)}`}>
+              <History className="w-3 h-3 shrink-0" />
+              {historyText && <span>{historyText}</span>}
+              {historyDropsText && (
+                <span className="text-amber-300/80">
+                  {historyText ? `→ ${historyDropsText}` : `Drop: ${historyDropsText}`}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -195,9 +215,18 @@ export default function ExerciseCard({
             </span>
           )}
 
-          {!isEditMode && onUpdateTarget && !isEditingTarget && (
+          {dropSetsSummary && (
             <>
               {lastSession && <span className="text-gray-600" aria-hidden="true">·</span>}
+              <span className="text-amber-300/90 font-medium tabular-nums">
+                Drop Set: {dropSetsSummary}
+              </span>
+            </>
+          )}
+
+          {!isEditMode && onUpdateTarget && !isEditingTarget && (
+            <>
+              {(lastSession || dropSetsSummary) && <span className="text-gray-600" aria-hidden="true">·</span>}
               <button
                 type="button"
                 onClick={() => setIsEditingTarget(true)}

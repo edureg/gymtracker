@@ -13,7 +13,10 @@ import AddExerciseModal from './components/AddExerciseModal';
 import RoutineHistoryModal from './components/RoutineHistoryModal';
 import EditRoutineView from './components/EditRoutineView';
 import CalendarView from './components/CalendarView';
-import { groupExercisesIntoBlocks } from './utils/routineBlocks';
+import { groupExercisesIntoBlocks, hasRecordedDrops } from './utils/routineBlocks';
+
+const setEntryHasData = (entry: any): boolean =>
+  Boolean(entry && typeof entry === 'object' && (entry.reps || entry.weight || entry.time || entry.done || hasRecordedDrops(entry.drops)));
 
 const SortableRoutineItem: React.FC<{ routine: Routine, onEdit: () => void, onStart: () => void }> = ({ routine, onEdit, onStart }) => {
     const controls = useDragControls();
@@ -194,7 +197,7 @@ export default function App() {
         if (!['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key)) {
            const exData = dayLog[key];
            for (const setKey of Object.keys(exData)) {
-              if (setKey !== 'note' && (exData[setKey].reps || exData[setKey].weight || exData[setKey].time || exData[setKey].done)) {
+              if (setKey !== 'note' && setEntryHasData(exData[setKey])) {
                  currentLogHasData = true;
                  break;
               }
@@ -242,7 +245,7 @@ export default function App() {
     // SELF HEALING FOR CORRUPTED routineId
     const loggedExerciseIds = Object.keys(log).filter(key => 
         !['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key) &&
-        Object.keys(log[key]).some(setKey => setKey !== 'note' && (log[key][setKey].reps || log[key][setKey].weight || log[key][setKey].time || log[key][setKey].done))
+        Object.keys(log[key]).some(setKey => setKey !== 'note' && setEntryHasData(log[key][setKey]))
     );
 
     if (loggedExerciseIds.length > 0 && log.routineId && routines[log.routineId]) {
@@ -414,7 +417,7 @@ export default function App() {
             if (!['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key)) {
                const exData = tLog[key];
                for (const setKey of Object.keys(exData)) {
-                  if (setKey !== 'note' && (exData[setKey].reps || exData[setKey].weight || exData[setKey].time || exData[setKey].done)) {
+                  if (setKey !== 'note' && setEntryHasData(exData[setKey])) {
                      tLogHasData = true;
                      break;
                   }
@@ -464,7 +467,7 @@ export default function App() {
       if (!['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key)) {
          const exData = todayLogState[key];
          for (const setKey of Object.keys(exData)) {
-            if (setKey !== 'note' && (exData[setKey].reps || exData[setKey].weight || exData[setKey].time || exData[setKey].done)) {
+            if (setKey !== 'note' && setEntryHasData(exData[setKey])) {
                todayHasExerciseData = true;
                break;
             }
@@ -567,8 +570,14 @@ export default function App() {
     const exLog = dayLog[exId] || {};
     const setLog = exLog[setIdx] || {};
     
-    const newSetLog = { ...setLog, [field]: value };
-    if (newSetLog.reps || newSetLog.weight || newSetLog.time) {
+    const newSetLog: any = { ...setLog };
+    if (value === undefined) {
+      delete newSetLog[field];
+    } else {
+      newSetLog[field] = value;
+    }
+
+    if (newSetLog.reps || newSetLog.weight || newSetLog.time || hasRecordedDrops(newSetLog.drops)) {
       newSetLog.done = true;
     }
 
@@ -620,6 +629,59 @@ export default function App() {
     saveRoutineConfig(newConfig);
   };
 
+  const renameExerciseGlobally = (exId: string, newName: string, newNotes?: string): string | null => {
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
+      return 'El nombre del ejercicio no puede quedar vacío.';
+    }
+
+    const currentMaster = getMasterExercises();
+    const duplicateInMaster = Object.values(currentMaster).find(
+      m => m.id !== exId && m.name.trim().toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (duplicateInMaster) {
+      return `Ya existe otro ejercicio llamado "${duplicateInMaster.name}".`;
+    }
+
+    for (const ex of allExercisesMap.values()) {
+      if (ex.id !== exId && ex.name.trim().toLowerCase() === trimmedName.toLowerCase()) {
+        return `Ya existe otro ejercicio llamado "${ex.name}".`;
+      }
+    }
+
+    const resolvedNotes =
+      newNotes !== undefined
+        ? newNotes.trim()
+        : (currentMaster[exId]?.notes ?? allExercisesMap.get(exId)?.notes ?? '');
+
+    updateMasterExerciseNote(exId, trimmedName, resolvedNotes);
+
+    const newConfig: RoutineConfig = {};
+    let configChanged = false;
+    Object.keys(routineConfig).forEach(rId => {
+      const r = routineConfig[rId];
+      let routineModified = false;
+      const updatedExercises = (r.exercises || []).map(ex => {
+        if (ex.id !== exId) return ex;
+        routineModified = true;
+        configChanged = true;
+        return {
+          ...ex,
+          name: trimmedName,
+          ...(newNotes !== undefined ? { notes: resolvedNotes } : {})
+        };
+      });
+      newConfig[rId] = routineModified ? { ...r, exercises: updatedExercises } : r;
+    });
+
+    if (configChanged) {
+      setRoutineConfig(newConfig);
+      saveRoutineConfig(newConfig);
+    }
+
+    return null;
+  };
+
   const dateOptions: Intl.DateTimeFormatOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
   let dateStr = currentDate.toLocaleDateString('es-AR', dateOptions);
   dateStr = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
@@ -639,7 +701,7 @@ export default function App() {
               <h1 className="text-3xl font-black tracking-tight bg-gradient-to-br from-white via-gray-200 to-gray-500 bg-clip-text text-transparent mb-1">
                 Gym Tracker
               </h1>
-              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 12.0</div>
+              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 12.1</div>
             </div>
             <div className="flex gap-2">
               <button 
@@ -834,6 +896,7 @@ export default function App() {
           <EditRoutineView 
               routine={routineConfig[editingRoutineId]}
               exerciseBank={Array.from(allExercisesMap.values())}
+              onRenameExercise={(exId, newName) => renameExerciseGlobally(exId, newName)}
               onUpdate={(updated) => {
                  const oldRoutine = routineConfig[updated.id];
                  const notesChanged = new Map<string, string>();
@@ -1161,7 +1224,7 @@ export default function App() {
             setRefreshTrigger(prev => prev + 1);
           }}
           onUpdate={(id, name, notes) => {
-            updateMasterExerciseNote(id, name, notes);
+            renameExerciseGlobally(id, name, notes);
             setRefreshTrigger(prev => prev + 1);
           }}
         />

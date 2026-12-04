@@ -1,6 +1,6 @@
-import { RoutineConfig, Exercise } from '../types';
+import { DropSetEntry, RoutineConfig, Exercise } from '../types';
 import { getMasterExercises, saveRoutineConfig } from './storage';
-import { groupExercisesIntoBlocks, formatTargetSummary } from './routineBlocks';
+import { groupExercisesIntoBlocks, formatTargetSummary, formatDropsChain, hasRecordedDrops, normalizeDropSets } from './routineBlocks';
 import { DEFAULT_ROUTINE } from '../constants';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -71,6 +71,29 @@ function parseCSVLine(line: string): string[] {
     }
     result.push(current);
     return result;
+}
+
+function parseDropsChain(raw: string | undefined): DropSetEntry[] {
+    if (!raw || !raw.trim()) return [];
+    const segments = raw.split(/\s*(?:->|→)\s*/).map(s => s.trim()).filter(Boolean);
+    const drops: DropSetEntry[] = [];
+    for (const seg of segments) {
+        const bothMatch = seg.match(/^([\d.,]+)\s*[x×]\s*([\d.,]+)\s*kg$/i);
+        if (bothMatch) {
+            drops.push({ reps: bothMatch[1], weight: bothMatch[2] });
+            continue;
+        }
+        const weightOnly = seg.match(/^([\d.,]+)\s*kg$/i);
+        if (weightOnly) {
+            drops.push({ weight: weightOnly[1], reps: '' });
+            continue;
+        }
+        const repsOnly = seg.match(/^([\d.,]+)\s*reps?$/i);
+        if (repsOnly) {
+            drops.push({ reps: repsOnly[1], weight: '' });
+        }
+    }
+    return drops;
 }
 
 function findExerciseContext(exId: string, routineId: string | undefined, currentRoutine: RoutineConfig): {
@@ -165,24 +188,30 @@ export function exportRoutinesPDF(currentRoutine: RoutineConfig, action: 'share'
                 tableData.push([
                     {
                         content: headerText,
-                        colSpan: 4,
+                        colSpan: 5,
                         styles: { fillColor: [230, 245, 238], textColor: [20, 83, 45], fontStyle: 'bold' }
                     }
                 ]);
 
                 exercises.forEach(ex => {
+                    const exDrops = normalizeDropSets(ex.dropSets, Math.max(1, ex.sets || 1));
+                    const dropLabel = exDrops.length > 0 ? exDrops.map(n => `R${n}`).join(', ') : '-';
                     tableData.push([
                         `  • ${ex.name}`,
                         ex.sets.toString(),
+                        dropLabel,
                         formatTargetSummary(ex) || '-',
                         ex.notes || '-'
                     ]);
                 });
             } else {
                 const ex = block.exercise;
+                const exDrops = normalizeDropSets(ex.dropSets, Math.max(1, ex.sets || 1));
+                const dropLabel = exDrops.length > 0 ? exDrops.map(n => `S${n}`).join(', ') : '-';
                 tableData.push([
                     ex.name,
                     ex.sets.toString(),
+                    dropLabel,
                     formatTargetSummary(ex) || '-',
                     ex.notes || '-'
                 ]);
@@ -190,21 +219,22 @@ export function exportRoutinesPDF(currentRoutine: RoutineConfig, action: 'share'
         });
 
         if (tableData.length === 0) {
-            tableData.push(['Sin ejercicios activos', '-', '-', '-']);
+            tableData.push(['Sin ejercicios activos', '-', '-', '-', '-']);
         }
 
         autoTable(doc, {
             startY: currentY + 4,
-            head: [['Ejercicio', 'Series / Rondas', 'Objetivo Próx. Vez', 'Notas']],
+            head: [['Ejercicio', 'Series / Rondas', 'Drop Set', 'Objetivo Próx. Vez', 'Notas']],
             body: tableData,
             theme: 'grid',
-            styles: { fontSize: 9.5 },
+            styles: { fontSize: 9 },
             headStyles: { fillColor: [40, 40, 40] },
             columnStyles: {
-                0: { cellWidth: 58 },
-                1: { cellWidth: 28, halign: 'center' },
-                2: { cellWidth: 38 },
-                3: { cellWidth: 'auto' }
+                0: { cellWidth: 48 },
+                1: { cellWidth: 24, halign: 'center' },
+                2: { cellWidth: 22, halign: 'center' },
+                3: { cellWidth: 32 },
+                4: { cellWidth: 'auto' }
             }
         });
         
@@ -266,7 +296,7 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
                     }
                     return `Fecha: ${dateStr} - Rutina: ${routineName}${metricsText}`;
                 })(), 
-                colSpan: 5, 
+                colSpan: 6, 
                 styles: { fillColor: [41, 128, 185], textColor: 255, fontStyle: 'bold' } 
             }
         ]);
@@ -276,7 +306,7 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
             tableData.push([
                 { 
                     content: `Comentario del día: ${data._day_note_}`, 
-                    colSpan: 5, 
+                    colSpan: 6, 
                     styles: { fillColor: [240, 248, 255], textColor: [80, 80, 80], fontStyle: 'italic' } 
                 }
             ]);
@@ -289,7 +319,13 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
             if (!sets || typeof sets !== 'object') return;
             const { exName, biserieName, targetSummary } = findExerciseContext(exId, data.routineId, currentRoutine);
 
-            const setKeys = Object.keys(sets).filter(k => k !== 'note' && k !== 'done' && (sets[k].reps || sets[k].weight || sets[k].time || sets[k].done));
+            const setKeys = Object.keys(sets).filter(
+                k =>
+                    k !== 'note' &&
+                    k !== 'done' &&
+                    sets[k] &&
+                    (sets[k].reps || sets[k].weight || sets[k].time || sets[k].done || hasRecordedDrops(sets[k].drops))
+            );
             if (setKeys.length === 0 && !sets.note) return;
 
             const prefix = biserieName ? `[${biserieName}] ` : '';
@@ -299,7 +335,7 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
             tableData.push([
                 { 
                     content: `Ejercicio: ${prefix}${exName}${targetSuffix}`, 
-                    colSpan: 5, 
+                    colSpan: 6, 
                     styles: { fillColor: [220, 230, 240], fontStyle: 'bold', textColor: [40, 40, 40] } 
                 }
             ]);
@@ -309,7 +345,7 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
                 tableData.push([
                     { 
                         content: `Nota: ${sets.note}`, 
-                        colSpan: 5, 
+                        colSpan: 6, 
                         styles: { fillColor: [250, 250, 250], textColor: [100, 100, 100], fontStyle: 'italic' } 
                     }
                 ]);
@@ -318,11 +354,13 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
             // Filas de las Series
             setKeys.forEach(setIdx => {
                 const s = sets[setIdx];
+                const dropChain = formatDropsChain(s.drops, ' -> ');
                 tableData.push([
                     biserieName ? `Ronda ${setIdx}` : `Serie ${setIdx}`,
                     s.reps ? `${s.reps}` : '-',
                     s.weight ? `${s.weight} kg` : '-',
                     s.time ? `${s.time} s` : '-',
+                    dropChain || '-',
                     s.done ? 'Sí' : '-'
                 ]);
             });
@@ -336,11 +374,11 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
 
     autoTable(doc, {
         startY: 35,
-        head: [['Serie / Ronda', 'Reps', 'Peso', 'Tiempo', 'Hecho']],
+        head: [['Serie / Ronda', 'Reps', 'Peso', 'Tiempo', 'Drop Set', 'Hecho']],
         body: tableData,
         theme: 'grid',
         headStyles: { fillColor: [60, 60, 60] },
-        styles: { fontSize: 10 }
+        styles: { fontSize: 9.5 }
     });
 
     const fileName = `gym_export_${new Date().toISOString().split('T')[0]}.pdf`;
@@ -350,7 +388,7 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
 
 export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endStr?: string, action: 'share' | 'download' = 'share') {
     let csvRows: string[] = [];
-    const header = "Fecha,Superserie,Ejercicio,Serie,Repeticiones,Peso (kg),Tiempo (s),Objetivo,Notas,Nota General,Calorías,Duración,FC Promedio,FC Máxima";
+    const header = "Fecha,Superserie,Ejercicio,Serie,Repeticiones,Peso (kg),Tiempo (s),Drop Set,Objetivo,Notas,Nota General,Calorías,Duración,FC Promedio,FC Máxima";
 
     let keys = Object.keys(localStorage)
         .filter(k => k.startsWith('gym_log_'))
@@ -387,13 +425,14 @@ export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endS
             Object.keys(sets).forEach(setIdx => {
                 if (setIdx === 'note' || setIdx === 'done') return;
                 const s = sets[setIdx];
-                if (s.reps || s.weight || s.time || s.done) {
+                if (s && (s.reps || s.weight || s.time || s.done || hasRecordedDrops(s.drops))) {
                     const outDayNote = isFirstRowOfDay ? dayNoteRaw : '';
                     const outExNote = isFirstRowOfExercise ? (sets.note || '') : '';
                     const outCal = isFirstRowOfDay ? calories : '';
                     const outDur = isFirstRowOfDay ? duration : '';
                     const outAvg = isFirstRowOfDay ? avgHeartRate : '';
                     const outMax = isFirstRowOfDay ? maxHeartRate : '';
+                    const dropChain = formatDropsChain(s.drops, ' -> ');
 
                     csvRows.push([
                         dateStr,
@@ -403,6 +442,7 @@ export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endS
                         s.reps || 0,
                         s.weight || 0,
                         s.time || 0,
+                        escapeCSV(dropChain),
                         escapeCSV(targetSummary),
                         escapeCSV(outExNote),
                         escapeCSV(outDayNote),
@@ -426,7 +466,7 @@ export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endS
 
     let csvContent = header + "\n" + csvRows.join("\n");
     
-    // Append routine config (includes supersets & targets)
+    // Append routine config (includes supersets, dropSets & targets)
     csvContent += "\n---ROUTINE_CONFIG---\n";
     csvContent += JSON.stringify(currentRoutine);
     
@@ -441,7 +481,7 @@ export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endS
 
 export function exportJSON(currentRoutine: RoutineConfig, startStr?: string, endStr?: string, action: 'share' | 'download' = 'share') {
     const dataToExport: any = {
-        version: "v12.0",
+        version: "v12.1",
         routine: currentRoutine,
         master_exercises: getMasterExercises(),
         logs: {}
@@ -546,9 +586,32 @@ function importCSV(file: File, currentRoutine: RoutineConfig, onComplete: (newCo
             return;
         }
 
-        const headerLine = lines[0] || '';
-        const hasBiserieFormat = (headerLine.includes('Superserie') || headerLine.includes('Biserie')) && headerLine.includes('Objetivo');
+        let newConfig: RoutineConfig | undefined;
+        if (configText) {
+            try {
+                newConfig = JSON.parse(configText.trim());
+                saveRoutineConfig(newConfig!);
+            } catch (err) {
+                console.warn("No se pudo parsear la configuración de la rutina", err);
+            }
+        }
 
+        let importedMasterMap: Record<string, any> = getMasterExercises();
+        if (masterText) {
+            try {
+                const parsedMaster = JSON.parse(masterText.trim());
+                localStorage.setItem('gym_master_exercises', JSON.stringify(parsedMaster));
+                importedMasterMap = parsedMaster;
+            } catch (err) {
+                console.warn("No se pudo parsear el maestro de ejercicios", err);
+            }
+        }
+
+        const headerLine = lines[0] || '';
+        const hasDropSetFormat = headerLine.includes('Drop Set');
+        const hasBiserieFormat = !hasDropSetFormat && (headerLine.includes('Superserie') || headerLine.includes('Biserie')) && headerLine.includes('Objetivo');
+
+        const lookupConfig = newConfig || currentRoutine;
         let importedCount = 0;
 
         for (let i = 1; i < lines.length; i++) {
@@ -559,39 +622,60 @@ function importCSV(file: File, currentRoutine: RoutineConfig, onComplete: (newCo
 
             if (matchArray.length >= 5) {
                 const dateStr = matchArray[0];
-                const exName = hasBiserieFormat ? matchArray[2] : matchArray[1];
-                const setIdx = parseInt(hasBiserieFormat ? matchArray[3] : matchArray[2]);
-                const reps = parseInt(hasBiserieFormat ? matchArray[4] : matchArray[3]);
-                const weight = parseFloat(hasBiserieFormat ? matchArray[5] : matchArray[4]);
-                const time = hasBiserieFormat
+                const isModern = hasDropSetFormat || hasBiserieFormat;
+                const exName = isModern ? matchArray[2] : matchArray[1];
+                const setIdx = parseInt(isModern ? matchArray[3] : matchArray[2]);
+                const reps = parseInt(isModern ? matchArray[4] : matchArray[3]);
+                const weight = parseFloat(isModern ? matchArray[5] : matchArray[4]);
+                const time = isModern
                     ? (matchArray.length >= 7 ? parseInt(matchArray[6]) : 0)
                     : (matchArray.length >= 6 ? parseInt(matchArray[5]) : 0);
-                const note = hasBiserieFormat
-                    ? (matchArray.length >= 9 ? matchArray[8] : '')
-                    : (matchArray.length >= 7 ? matchArray[6] : '');
-                const dayNote = hasBiserieFormat
+                const dropsRaw = hasDropSetFormat && matchArray.length >= 8 ? matchArray[7] : '';
+                const parsedDrops = parseDropsChain(dropsRaw);
+
+                const note = hasDropSetFormat
                     ? (matchArray.length >= 10 ? matchArray[9] : '')
-                    : (matchArray.length >= 8 ? matchArray[7] : '');
-                const calories = hasBiserieFormat
+                    : hasBiserieFormat
+                        ? (matchArray.length >= 9 ? matchArray[8] : '')
+                        : (matchArray.length >= 7 ? matchArray[6] : '');
+                const dayNote = hasDropSetFormat
                     ? (matchArray.length >= 11 ? matchArray[10] : '')
-                    : (matchArray.length >= 9 ? matchArray[8] : '');
-                const duration = hasBiserieFormat
+                    : hasBiserieFormat
+                        ? (matchArray.length >= 10 ? matchArray[9] : '')
+                        : (matchArray.length >= 8 ? matchArray[7] : '');
+                const calories = hasDropSetFormat
                     ? (matchArray.length >= 12 ? matchArray[11] : '')
-                    : (matchArray.length >= 10 ? matchArray[9] : '');
-                const avgHeartRate = hasBiserieFormat
+                    : hasBiserieFormat
+                        ? (matchArray.length >= 11 ? matchArray[10] : '')
+                        : (matchArray.length >= 9 ? matchArray[8] : '');
+                const duration = hasDropSetFormat
                     ? (matchArray.length >= 13 ? matchArray[12] : '')
-                    : (matchArray.length >= 11 ? matchArray[10] : '');
-                const maxHeartRate = hasBiserieFormat
+                    : hasBiserieFormat
+                        ? (matchArray.length >= 12 ? matchArray[11] : '')
+                        : (matchArray.length >= 10 ? matchArray[9] : '');
+                const avgHeartRate = hasDropSetFormat
                     ? (matchArray.length >= 14 ? matchArray[13] : '')
-                    : (matchArray.length >= 12 ? matchArray[11] : '');
+                    : hasBiserieFormat
+                        ? (matchArray.length >= 13 ? matchArray[12] : '')
+                        : (matchArray.length >= 11 ? matchArray[10] : '');
+                const maxHeartRate = hasDropSetFormat
+                    ? (matchArray.length >= 15 ? matchArray[14] : '')
+                    : hasBiserieFormat
+                        ? (matchArray.length >= 14 ? matchArray[13] : '')
+                        : (matchArray.length >= 12 ? matchArray[11] : '');
 
                 if (!dateStr || !exName || isNaN(setIdx)) continue;
 
                 let exId: string | null = null;
-                Object.values(currentRoutine).forEach(routine => {
+                Object.values(lookupConfig).forEach(routine => {
                     const found = routine.exercises?.find(ex => ex.name === exName);
                     if (found) exId = found.id;
                 });
+
+                if (!exId && importedMasterMap) {
+                    const foundMaster = Object.values(importedMasterMap).find((m: any) => m?.name === exName);
+                    if (foundMaster) exId = (foundMaster as any).id;
+                }
 
                 if (!exId) {
                     Object.values(DEFAULT_ROUTINE).forEach(routine => {
@@ -620,36 +704,18 @@ function importCSV(file: File, currentRoutine: RoutineConfig, onComplete: (newCo
                 if (avgHeartRate && !data.avgHeartRate) data.avgHeartRate = avgHeartRate;
                 if (maxHeartRate && !data.maxHeartRate) data.maxHeartRate = maxHeartRate;
 
-                if (!existing.reps && !existing.weight && !existing.time && !existing.done) {
+                if (!existing.reps && !existing.weight && !existing.time && !existing.done && !hasRecordedDrops(existing.drops)) {
                     data[exId][setIdx] = {
                         reps: reps || '',
                         weight: weight || '',
                         time: time || '',
-                        done: (reps > 0 || weight > 0 || time > 0)
+                        done: (reps > 0 || weight > 0 || time > 0 || parsedDrops.length > 0),
+                        ...(parsedDrops.length > 0 ? { drops: parsedDrops } : {})
                     };
                     if (note) data[exId].note = note;
                     localStorage.setItem(storageKey, JSON.stringify(data));
                     importedCount++;
                 }
-            }
-        }
-
-        let newConfig: RoutineConfig | undefined;
-        if (configText) {
-            try {
-                newConfig = JSON.parse(configText.trim());
-                saveRoutineConfig(newConfig!);
-            } catch (err) {
-                console.warn("No se pudo parsear la configuración de la rutina", err);
-            }
-        }
-
-        if (masterText) {
-            try {
-                const parsedMaster = JSON.parse(masterText.trim());
-                localStorage.setItem('gym_master_exercises', JSON.stringify(parsedMaster));
-            } catch (err) {
-                console.warn("No se pudo parsear el maestro de ejercicios", err);
             }
         }
 

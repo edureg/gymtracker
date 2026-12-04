@@ -5,7 +5,7 @@ export default function TimerPanel({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<'timer' | 'stopwatch'>('timer');
   
   // Timer state
-  const [time, setTime] = useState(120);
+  const [time, setTime] = useState(90);
   const [isRunning, setIsRunning] = useState(false);
 
   // Stopwatch state
@@ -79,7 +79,7 @@ export default function TimerPanel({ onClose }: { onClose: () => void }) {
   };
 
   const toggleTimer = () => {
-    if (!isRunning && time === 0) setTime(120);
+    if (!isRunning && time === 0) setTime(90);
     setIsRunning(!isRunning);
   };
 
@@ -141,10 +141,10 @@ export default function TimerPanel({ onClose }: { onClose: () => void }) {
           </div>
           
           <button 
-            onClick={() => { setTime(120); setIsRunning(false); }}
+            onClick={() => { setTime(90); setIsRunning(false); }}
             className="px-8 py-3 bg-transparent border-2 border-gray-600 text-gray-300 rounded-xl text-lg font-medium hover:bg-white/5 transition-colors"
           >
-            Reiniciar (2:00)
+            Reiniciar (1:30)
           </button>
         </>
       ) : (

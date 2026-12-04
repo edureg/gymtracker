@@ -1,0 +1,6 @@
+{
+  "summary": "Plan de implementación para Gym Tracker Versión 12.1: temporizador de descanso predeterminado en 1:30 manteniendo botones -30s/+30s, soporte de Drop Sets configurados por número de serie a nivel rutina/superserie con bajadas encadenadas (+ Bajada), renombrado seguro de ejercicios desde Gestionar Ejercicios y el Editor de Rutinas sincronizado globalmente sin perder historial, y compatibilidad completa en reportes PDF/CSV y backup/restauración JSON.",
+  "updatedAt": "2026-12-04T11:48:34.734951166Z",
+  "requestFeedback": true,
+  "userFacing": true
+}

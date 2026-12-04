@@ -5,6 +5,11 @@ export type SupersetGroup = {
   notes?: string;
 };
 
+export type DropSetEntry = {
+  reps?: number | string;
+  weight?: number | string;
+};
+
 export type Exercise = {
   id: string;
   name: string;
@@ -16,6 +21,7 @@ export type Exercise = {
   supersetId?: string;
   targetWeight?: string;
   targetReps?: string;
+  dropSets?: number[];
 };
 
 export type Routine = {
@@ -32,6 +38,7 @@ export type SetData = {
   weight?: number | string;
   time?: number | string;
   done?: boolean;
+  drops?: DropSetEntry[];
 };
 
 export type ExerciseLog = {
