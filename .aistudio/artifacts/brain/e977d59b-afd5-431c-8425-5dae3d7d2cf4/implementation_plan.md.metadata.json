@@ -1,6 +1,6 @@
 {
-  "summary":  "Plan de implementación para Gym Tracker Versión 12.4: archivado y restauración no destructiva de rutinas (individual y en lote), sección colapsable de archivadas con acceso al historial, preservación total del maestro de ejercicios y reportes dedicados para rutinas archivadas y sus registros.",
-  "updatedAt":  "2026-12-10T16:18:49.408259080Z",
+  "summary":  "Plan de corrección del flujo de publicación en GitHub Pages (deploy.yml): separación en dos jobs independientes (build y deploy), actualización de todas las acciones oficiales a versiones nativas de Node 24 para eliminar errores de artefactos y advertencias de deprecación.",
+  "updatedAt":  "2026-12-10T16:32:09.474016Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

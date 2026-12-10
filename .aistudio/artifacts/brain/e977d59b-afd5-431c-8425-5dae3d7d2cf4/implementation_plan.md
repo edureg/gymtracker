@@ -1,135 +1,85 @@
-# Gym Tracker — Versión 12.4: Archivado y Restauración de Rutinas
+# Corrección de Publicación en GitHub Pages (`deploy.yml`)
 
-Este plan incorpora la posibilidad de **archivar rutinas** (de forma individual o seleccionando varias a la vez, como el set A1–A5 completo) para sacarlas de la pantalla principal sin eliminarlas ni perder su historial, con restauración en un toque, preservación intacta del Maestro de Ejercicios y opciones separadas para exportar plantillas y registros de rutinas archivadas.
+Este plan agrega un flujo de despliegue actualizado y listo para producción en el proyecto para resolver el error `No artifacts named "github-pages" were found` y eliminar la advertencia de deprecación de Node.js 20 al publicar **Gym Tracker Versión 12.4** en GitHub Pages.
 
 ---
 
 ## Revisión de Usuario y Decisiones Confirmadas
 
 > [!IMPORTANT]
-> Todas las decisiones clave fueron confirmadas en la entrevista previa. Los puntos de abajo resumen el alcance exacto que se va a implementar al aprobar este plan.
+> Tu código de la **Versión 12.4** compiló sin errores (GitHub generó el artefacto `1`). El fallo ocurrió únicamente en el flujo de publicación de GitHub Actions.
 
-- **Cómo archivar rutinas (Confirmado)**: Doble vía — modo de **selección múltiple** directo desde la lista *Tus Rutinas* (ideal para archivar A1 a A5 juntas de una sola vez) y botón individual **Archivar** dentro de *Editar Rutina*.
-- **Dónde consultar y recuperar archivadas (Confirmado)**: **Sección colapsable al final de la pantalla principal** (*"Rutinas archivadas (N)"*), plegada por defecto para mantener la vista diaria despejada.
-- **Acciones sobre rutinas archivadas (Confirmado)**: **Restaurar a activas** en un toque y **consultar su historial completo** sin necesidad de desarchivarlas antes.
-- **Exportaciones y reportes (Confirmado)**:
-  - El **PDF general de Plantillas de Rutinas** mostrará **solo las rutinas activas**.
-  - Se agregará una **sección separada "Rutinas Archivadas"** dentro del panel de *Configuración y Backups* para exportar aparte:
-    1. **PDF de Plantillas Archivadas** (solo rutinas archivadas).
-    2. **Registros de Rutinas Archivadas en PDF y CSV** (las sesiones históricas realizadas con rutinas archivadas, respetando el rango de fechas elegido).
-  - Los **respaldos completos (JSON y CSV general)** seguirán guardando todas las rutinas (activas y archivadas con su estado) y todo el historial para garantizar restauración 100% fiel.
-- **Maestro de Ejercicios y versión**: Los ejercicios siguen siempre disponibles en el Maestro de Ejercicios sin verse afectados por el archivado de una rutina. La app pasará a **Versión 12.4**.
+- **Diagnóstico confirmado**: El flujo actual en tu repositorio corre compilación, carga del artefacto y publicación dentro de un **único job** (`deploy`) usando versiones antiguas de las acciones oficiales (`@v4` sobre Node 20 forzado a Node 24). Esa combinación dispara tanto la advertencia de deprecación como la condición de carrera en la que `deploy-pages` consulta el artefacto `github-pages` antes de que la API de GitHub termine de indexarlo.
+- **Solución elegida (Confirmado)**: Incorporar el flujo `deploy.yml` corregido y actualizado directamente en el proyecto para que, al subirlo a GitHub, reemplace al anterior automáticamente.
+- **Versión de la app**: Se mantiene en **Versión 12.4** (no se altera la lógica ni la interfaz de la app).
+
+> [!TIP]
+> Mientras tanto, si querés probar si la corrida #54 fue un retraso momentáneo de GitHub, también podés tocar **Re-run jobs → Re-run all jobs** en la captura que pasaste; igual conviene subir este `deploy.yml` actualizado para resolver el problema de raíz y sacar el aviso de Node 20.
 
 ---
 
 ## 1. Visión General y Concepto Central
 
-- **Qué resuelve**: Al cambiar de mesociclo o de programa de entrenamiento (por ejemplo, pasar del bloque A1–A5 al bloque B1–B5), la pantalla principal se llena de rutinas viejas que ya no se usan hoy, pero que no conviene borrar porque guardan configuraciones útiles (superseries, drop sets, precalentamientos) y el contexto de sesiones pasadas.
-- **Para quién**: Para tu uso diario en el gimnasio desde el celular, manteniendo a la vista solo las rutinas vigentes y guardando los bloques anteriores en un archivo ordenado y recuperable.
-- **Valor principal**: Pantalla principal limpia con foco en tu rutina actual, cero pérdida de datos históricos, reutilización intacta del Maestro de Ejercicios y reportes separados para analizar o compartir bloques viejos cuando lo necesites.
+- **Qué resuelve**: Evita los fallos intermitentes al publicar en GitHub Pages por desincronización de artefactos y elimina por completo las advertencias de ejecución forzada de Node 20 sobre Node 24.
+- **Para quién**: Para que cada vez que subas una nueva versión desde AI Studio a tu rama `main`, la publicación en GitHub Pages termine en verde en el primer intento.
+- **Valor principal**: Pipeline oficial, estable, mantenible y compatible con los runners actuales de GitHub (Node 24).
 
 ---
 
-## 2. Experiencia de Usuario y Diseño Visual
+## 2. Experiencia de Publicación y Flujo
 
-### Flujos Principales
-
-1. **Archivar varias rutinas juntas (ej. A1 a A5)**:
-   - En la cabecera de *Tus Rutinas* aparece un botón compacto de **Archivar** junto a los controles existentes de ordenar (`↕`) y crear (`+`).
-   - Al tocarlo, la lista entra en **modo selección**: cada tarjeta activa muestra un selector circular y permite tocar cualquier parte de la tarjeta para marcarla o desmarcarla.
-   - Una barra de acción muestra el contador (`Seleccionadas: N`), un acceso rápido *Todas / Ninguna*, *Cancelar* y el botón principal **Archivar (N)**.
-   - Al confirmar, las rutinas elegidas desaparecen de *Tus Rutinas* y pasan a la sección colapsable inferior sin tocar ningún registro pasado.
-2. **Archivar desde Editar Rutina**:
-   - En la cabecera de la pantalla de edición de una plantilla, junto al botón de eliminar, se incorpora un botón **Archivar** (diferenciado visualmente con tono ámbar/neutro para evitar confusión con el borrado permanente). Al confirmarlo, se archiva la rutina y vuelve al inicio.
-3. **Ver historial y restaurar rutinas archivadas**:
-   - Debajo de *Tus Rutinas* (y encima de *Ver Calendario / Días pasados*) aparece el acordeón **"Rutinas archivadas (N)"** únicamente cuando existe al menos una rutina archivada.
-   - Por defecto está cerrado. Al abrirlo, muestra tarjetas más compactas y atenuadas con el título, cantidad de ejercicios/superseries y dos acciones directas:
-     - **Restaurar**: devuelve la rutina de inmediato a la lista activa.
-     - **Historial**: abre el modal de historial de esa rutina para revisar cargas, fechas y notas pasadas sin reactivarla.
-4. **Días pasados y selector diario**:
-   - Al iniciar un entrenamiento en un día sin rutina asignada, el selector muestra **solo rutinas activas**.
-   - Al abrir desde el Calendario un día pasado en el que entrenaste una rutina hoy archivada (como A1), la sesión sigue mostrándose completa con su título, superseries, drop sets y precalentamientos.
-5. **Exportación dedicada de Rutinas Archivadas**:
-   - Dentro del panel de *Configuración y Backups*, el bloque *Plantillas de Rutinas* pasa a indicar claramente que exporta tus rutinas activas.
-   - En un bloque aparte titulado **Rutinas Archivadas** (con contador de cuántas hay archivadas), se ofrecen botones de *Compartir* y *Descargar* para:
-     - **Plantillas Archivadas (PDF)**: listado limpio de los ejercicios y configuraciones de tus rutinas archivadas.
-     - **Registros de Archivadas (PDF y CSV)**: historial de entrenamientos perteneciente exclusivamente a las rutinas archivadas dentro del rango seleccionado (últimos 30 días, todos los registros o rango personalizado).
-
-### Identidad Visual y Tema
-
-- **Dirección estética**: Continuidad total con la interfaz oscura utilitaria actual de Gym Tracker (alto contraste y controles táctiles cómodos para usar con una mano).
-- **Paleta y acentos**:
-  - Superficies principales en `slate-900` sobre fondo oscuro con bordes sutiles `white/10`.
-  - Acento primario `emerald-400` reservado para rutinas activas y acciones de entrenamiento.
-  - Acento secundario neutro/ámbar suave (`amber-400` / `slate-400`) para las acciones de archivado y selección en lote, diferenciando claramente *archivar* (reversible) de *eliminar* (destructivo en `red-400`).
-- **Estados vacíos y retroalimentación**:
-  - Si archivás todas tus rutinas activas, se muestra un mensaje claro indicando que no hay rutinas activas visibles y que podés crear una nueva o restaurar desde la sección de archivadas debajo.
-  - Al archivar o restaurar, las listas se actualizan al instante y la cabecera refleja la nueva **Version 12.4**.
+1. **Disparadores**: Se ejecuta automáticamente en cada `push` a `main` y además habilita `workflow_dispatch` para poder relanzar una publicación manualmente desde la pestaña *Actions* cuando quieras.
+2. **Paso 1 — Job `build` (Compilación y empaquetado)**:
+   - Descarga el código con `actions/checkout@v5`.
+   - Configura Node 22 LTS con `actions/setup-node@v5` (rápido y compatible con todas las dependencias nativas del proyecto).
+   - Configura el entorno de GitHub Pages con `actions/configure-pages@v6`.
+   - Instala dependencias (`npm install`) y compila la aplicación (`npm run build`), generando la carpeta de salida lista para servir.
+   - Empaqueta y sube el artefacto oficial `github-pages` con `actions/upload-pages-artifact@v5`.
+3. **Paso 2 — Job `deploy` (Publicación aislada)**:
+   - Declara dependencia explícita sobre `build` (`needs: build`), garantizando que la carga del artefacto finalice por completo antes de iniciar el despliegue.
+   - Publica en el entorno `github-pages` usando `actions/deploy-pages@v5` con los permisos requeridos (`pages: write` e `id-token: write`).
 
 ---
 
-## 3. Decisiones Clave de Producto y Compromisos
+## 3. Decisiones Clave y Compromisos
 
-- **Marca lógica (`archived`) sobre la rutina en lugar de moverla a otra clave de almacenamiento**
-  - *Enfoque elegido*: Guardar una bandera booleana `archived?: boolean` dentro de cada objeto de rutina existente.
-  - *Por qué*: Mantiene 100% intactas las referencias por `routineId` en todos los días pasados del calendario, en el historial por rutina, en la detección de rutinas y en el renombrado global de ejercicios; además viaja automáticamente dentro de cualquier backup JSON o CSV sin romper compatibilidad con archivos de versiones anteriores.
-  - *Alternativa descartada*: Mover rutinas a un diccionario separado en `localStorage`, lo que obligaría a duplicar búsquedas en calendario, historial y backups.
-- **Ordenamiento seguro de rutinas activas**
-  - *Enfoque elegido*: El modo reordenar (`↕`) ordena únicamente las rutinas activas y conserva intactas las rutinas archivadas al guardar la configuración.
-  - *Por qué*: Evita el error silencioso de perder rutinas archivadas cuando reordenás tus rutinas activas.
-- **Maestro de Ejercicios desacoplado del archivado**
-  - *Enfoque elegido*: Los ejercicios siguen disponibles sin restricciones en el Maestro y al armar nuevas rutinas. En la ficha del Maestro se distinguirá visualmente si un ejercicio figura en rutinas activas o archivadas, manteniendo la protección de no borrar accidentalmente un ejercicio que todavía forma parte de una plantilla archivada.
-  - *Por qué*: Respeta tu regla de que el archivado aplica solo a las rutinas y nunca limita el catálogo de ejercicios.
+- **Separar `build` y `deploy` en dos jobs dependientes**
+  - *Enfoque elegido*: Arquitectura oficial de dos jobs (`build` → `deploy` con `needs: build`) y control de concurrencia (`group: "pages"`, `cancel-in-progress: false`).
+  - *Por qué*: Aísla los permisos de escritura de Pages solo al job de despliegue y elimina el choque de tiempos entre subir el artefacto y consultar sus metadatos en el mismo paso.
+  - *Alternativa descartada*: Mantener un único job con una pausa manual (`sleep`), que es menos prolijo y no sigue la recomendación oficial de GitHub.
+- **Actualizar todas las acciones oficiales a sus versiones nativas de Node 24**
+  - *Enfoque elegido*: `checkout@v5`, `setup-node@v5`, `configure-pages@v6`, `upload-pages-artifact@v5` y `deploy-pages@v5`.
+  - *Por qué*: Elimina de raíz las advertencias de deprecación de Node 20 y asegura compatibilidad con la nueva API de artefactos de GitHub.
+- **Usar Node 22 LTS + `npm install` para la compilación del proyecto**
+  - *Enfoque elegido*: Runtime del runner en Node 24 (para las acciones) y entorno de compilación de la app en Node 22 LTS con `npm install && npm run build`.
+  - *Por qué*: Evita errores de lockfile desfasado o compilaciones lentas de paquetes nativos en los servidores de GitHub, garantizando builds reproducibles y rápidos.
 
 ---
 
-## 4. Arquitectura Técnica y Estrategia de Datos
+## 4. Arquitectura del Flujo de Despliegue *(Referencia Técnica)*
 
-### Diagrama de Componentes y Flujo de Estado
+### Diagrama del Pipeline en GitHub Actions
 
 ```text
-┌──────────────────────────────────────────────────────────────────────┐
-│                   Estado Local y Almacenamiento                      │
-│  gym_custom_routine  (RoutineConfig: Routine.archived?: boolean)     │
-│  gym_log_YYYY-MM-DD  (DayLog: routineId + series + warmups + drops)  │
-│  gym_master_exercises (Maestro de Ejercicios — siempre disponible)   │
-└───────────────┬──────────────────────────────────────┬───────────────┘
-                │                                      │
-                ▼                                      ▼
-┌────────────────────────────────────────┐  ┌──────────────────────────────────┐
-│          Pantalla Principal            │  │      Edición de Plantilla        │
-│  ┌──────────────────────────────────┐  │  │  • Editar ejercicios/superseries │
-│  │ Cabecera "Tus Rutinas"           │  │  │  • Botón "Archivar" (reversible) │
-│  │  [Archivar varias] [↕] [+]       │  │  │  • Botón "Eliminar" (definitivo) │
-│  └──────────────────────────────────┘  │  └──────────────────────────────────┘
-│  ┌──────────────────────────────────┐  │
-│  │ Lista de Rutinas Activas         │  │  ┌──────────────────────────────────┐
-│  │  • Normal: Entrenar / Hist / Ed  │  │  │   Modal Configuración y Backups  │
-│  │  • Selección lote: Check + Barra │  │  │  • Generales (JSON/CSV completo, │
-│  │  • Reordenar: Drag & Drop activo │  │  │    PDF diario, PDF Plantillas    │
-│  └──────────────────────────────────┘  │  │    solo activas)                 │
-│  ┌──────────────────────────────────┐  │  │  ──────────────────────────────  │
-│  │ Acordeón "Rutinas archivadas (N)"│  │  │  • Sección "Rutinas Archivadas": │
-│  │  (Plegado por defecto)           │  │  │    - Plantillas Archivadas (PDF) │
-│  │  • Restaurar en 1 toque          │  │  │    - Registros Archivadas (PDF)  │
-│  │  • Ver Historial (Modal actual)  │  │  │    - Registros Archivadas (CSV)  │
-│  └──────────────────────────────────┘  │  └──────────────────────────────────┘
-└────────────────────────────────────────┘
+Push a rama "main" (o disparo manual workflow_dispatch)
+                         │
+                         ▼
+┌──────────────────────────────────────────────────────────┐
+│  JOB 1: build (ubuntu-latest)                            │
+│   1. actions/checkout@v5                                 │
+│   2. actions/setup-node@v5 (Node 22 LTS)                 │
+│   3. actions/configure-pages@v6                          │
+│   4. npm install && npm run build  ──▶  carpeta ./dist   │
+│   5. actions/upload-pages-artifact@v5 (path: ./dist)     │
+└────────────────────────┬─────────────────────────────────┘
+                         │  (artefacto "github-pages" confirmado)
+                         ▼  needs: build
+┌──────────────────────────────────────────────────────────┐
+│  JOB 2: deploy (ubuntu-latest · env: github-pages)       │
+│   Permisos: pages: write · id-token: write               │
+│   1. actions/deploy-pages@v5  ──▶  URL pública publicada │
+└──────────────────────────────────────────────────────────┘
 ```
 
-### Modelo de Datos y Compatibilidad
-
-- **Entidad Rutina**: Se extiende con `archived?: boolean` (opcional; las rutinas existentes sin esta propiedad se interpretan como activas por defecto).
-- **Entrenamiento del día**: Si hoy ya empezaste una rutina y la archivás desde edición, el registro del día actual sigue accesible sin pérdida de datos; para días nuevos sin rutina asignada, el selector propone únicamente rutinas activas.
-- **Respaldo JSON**: Sube el identificador de versión a `v12.4` y mantiene compatibilidad retroactiva total con backups `v11`, `v12.x` y anteriores.
-
-### Mapeo de Interacciones y Transiciones de Estado
-
-- **Activar modo selección de archivado** → Desactiva modo reordenar si estaba activo, inicializa `selectedForArchive` vacío y muestra casillas de selección + barra de confirmación.
-- **Confirmar archivado en lote (`archiveRoutines(ids)`)** → Marca `archived: true` en todos los IDs seleccionados, guarda la configuración en `localStorage`, limpia la selección y sale del modo selección.
-- **Archivar desde Editar Rutina (`archiveSingleRoutine(id)`)** → Solicita confirmación breve aclarando que es reversible, marca `archived: true`, guarda y vuelve a la pantalla principal.
-- **Restaurar rutina (`unarchiveRoutine(id)`)** → Elimina la marca `archived` de esa rutina, guarda y la reintegra de inmediato a la lista de *Tus Rutinas*.
-- **Reordenar rutinas activas** → Reconstruye el mapa de rutinas manteniendo el nuevo orden de las activas seguido de las rutinas archivadas intactas.
-- **Exportar Plantillas Activas (PDF)** → Filtra `Object.values(routineConfig).filter(r => !r.archived)`.
-- **Exportar Plantillas Archivadas (PDF)** → Filtra `Object.values(routineConfig).filter(r => r.archived)` con título `"Rutinas Archivadas (Plantillas)"`.
-- **Exportar Registros de Archivadas (PDF / CSV)** → Obtiene el conjunto de IDs de rutinas archivadas (`archivedRoutineIds`) y filtra los días `gym_log_*` dentro del rango seleccionado cuyo `data.routineId` pertenezca a ese conjunto, generando el PDF diario o CSV específico de archivadas (en CSV embebe solo la configuración de esas rutinas archivadas y las filas de sus entrenamientos, o alerta de forma clara si no hay registros en el rango elegido).
+### Validación Posterior
+- Al aprobar este plan, se creará el workflow actualizado en el proyecto y se verificará que la compilación local de la aplicación siga pasando sin advertencias ni cambios en la interfaz.
