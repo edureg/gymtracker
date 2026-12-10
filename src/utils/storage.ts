@@ -110,6 +110,13 @@ export function getLastSessionData(exerciseId: string, exerciseName: string, cur
         if (foundData) {
             const hasContent = Object.keys(foundData).some(k => {
                 if (k === 'note') return false;
+                if (k === 'warmups') {
+                    const warmupsObj = foundData.warmups;
+                    if (!warmupsObj || typeof warmupsObj !== 'object') return false;
+                    return Object.values(warmupsObj).some(
+                        (w: any) => w && typeof w === 'object' && Boolean(w.weight || w.reps || w.time || w.done)
+                    );
+                }
                 const entry = foundData[k];
                 if (!entry || typeof entry !== 'object') return false;
                 return Boolean(

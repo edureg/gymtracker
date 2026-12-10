@@ -29,6 +29,8 @@ export default function AddExerciseModal({
   const [targetWeight, setTargetWeight] = useState('');
   const [targetReps, setTargetReps] = useState('');
   const [dropSets, setDropSets] = useState<number[]>([]);
+  const [warmupSets, setWarmupSets] = useState(0);
+  const [warmupNotes, setWarmupNotes] = useState('');
 
   const handleSelectFromBank = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
@@ -41,6 +43,8 @@ export default function AddExerciseModal({
       setTargetWeight('');
       setTargetReps('');
       setDropSets([]);
+      setWarmupSets(0);
+      setWarmupNotes('');
       return;
     }
     const ex = exerciseBank.find(x => x.id === id);
@@ -53,8 +57,10 @@ export default function AddExerciseModal({
       setHasTime(ex.hasTime || false);
       setTargetWeight(ex.targetWeight || '');
       setTargetReps(ex.targetReps || '');
-      // Drop Sets son a nivel rutina, no se arrastran de otra rutina
+      // Drop Sets y Precalentamiento son a nivel rutina, no se arrastran de otra rutina
       setDropSets([]);
+      setWarmupSets(0);
+      setWarmupNotes('');
     }
   };
 
@@ -99,6 +105,7 @@ export default function AddExerciseModal({
 
     const safeSets = Math.max(1, sets);
     const cleanedDrops = normalizeDropSets(dropSets, safeSets);
+    const safeWarmupSets = Math.max(0, Math.floor(warmupSets));
 
     onAdd({
       id: finalId || 'custom_' + Date.now(),
@@ -110,7 +117,9 @@ export default function AddExerciseModal({
       ...(supersetId ? { supersetId } : {}),
       ...(targetWeight.trim() ? { targetWeight: targetWeight.trim() } : {}),
       ...(targetReps.trim() ? { targetReps: targetReps.trim() } : {}),
-      ...(cleanedDrops.length > 0 ? { dropSets: cleanedDrops } : {})
+      ...(cleanedDrops.length > 0 ? { dropSets: cleanedDrops } : {}),
+      ...(safeWarmupSets > 0 ? { warmupSets: safeWarmupSets } : {}),
+      ...(safeWarmupSets > 0 && warmupNotes.trim() ? { warmupNotes: warmupNotes.trim() } : {})
     });
     onClose();
   };
@@ -246,6 +255,51 @@ export default function AddExerciseModal({
             <p className="text-[11px] text-gray-500 mt-2">
               Marcá en qué {supersetName ? 'rondas' : 'series'} hacés bajadas de peso. Aplica únicamente a esta rutina.
             </p>
+          </div>
+
+          <div className="bg-black/25 border border-white/10 rounded-xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wide text-sky-300">
+                  Precalentamiento en esta rutina (Opc.)
+                </span>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Series de aproximación previas. No se copia a otras rutinas.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 bg-black/50 rounded-lg p-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = Math.max(0, warmupSets - 1);
+                    setWarmupSets(next);
+                    if (next === 0) setWarmupNotes('');
+                  }}
+                  className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white bg-white/5 rounded-md"
+                >
+                  -
+                </button>
+                <span className={`w-6 text-center font-bold tabular-nums text-sm ${warmupSets > 0 ? 'text-sky-300' : 'text-gray-500'}`}>
+                  {warmupSets}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWarmupSets(Math.min(10, warmupSets + 1))}
+                  className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white bg-white/5 rounded-md"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            {warmupSets > 0 && (
+              <textarea
+                value={warmupNotes}
+                onChange={e => setWarmupNotes(e.target.value)}
+                rows={2}
+                placeholder="Guía de precalentamiento (ej. S1: 30 kg 50% × 8, 45 s | S2: 45-50 kg × 3-5, 1 min)"
+                className="w-full bg-black/35 border border-sky-400/25 rounded-lg p-2.5 text-xs text-sky-100 placeholder:text-gray-500 focus:outline-none focus:border-sky-400 resize-y"
+              />
+            )}
           </div>
 
           <label className="flex items-center gap-3 cursor-pointer pt-1 min-h-[44px]">

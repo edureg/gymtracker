@@ -22,6 +22,8 @@ export type Exercise = {
   targetWeight?: string;
   targetReps?: string;
   dropSets?: number[];
+  warmupSets?: number;
+  warmupNotes?: string;
 };
 
 export type Routine = {
@@ -43,7 +45,8 @@ export type SetData = {
 
 export type ExerciseLog = {
   note?: string;
-  [setIdx: number]: SetData | string | undefined;
+  warmups?: Record<number, SetData>;
+  [setIdx: number]: SetData | string | Record<number, SetData> | undefined;
 };
 
 export type DayLog = {

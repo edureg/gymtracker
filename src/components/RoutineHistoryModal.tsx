@@ -42,7 +42,20 @@ export default function RoutineHistoryModal({ routineId, routineName, routineExe
             const hasExerciseData = logExerciseIds.some(exId => {
                 const ex = data[exId];
                 if (!ex || typeof ex !== 'object') return false;
-                return Object.keys(ex).some(setIdx => setIdx !== 'note' && (ex[setIdx].reps || ex[setIdx].weight || ex[setIdx].time));
+                return Object.keys(ex).some(setIdx => {
+                    if (setIdx === 'note') return false;
+                    if (setIdx === 'warmups') {
+                        const warmupsObj = ex.warmups;
+                        return warmupsObj && typeof warmupsObj === 'object' && Object.values(warmupsObj).some(
+                            (w: any) => w && typeof w === 'object' && Boolean(w.reps || w.weight || w.time || w.done)
+                        );
+                    }
+                    const entry = ex[setIdx];
+                    return entry && typeof entry === 'object' && Boolean(
+                        entry.reps || entry.weight || entry.time || entry.done ||
+                        (Array.isArray(entry.drops) && entry.drops.some((d: any) => d && (d.reps || d.weight)))
+                    );
+                });
             });
 
             if (!hasMetrics && !hasExerciseData) continue;

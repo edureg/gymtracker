@@ -203,6 +203,19 @@ export function exportRoutinesPDF(currentRoutine: RoutineConfig, action: 'share'
                         formatTargetSummary(ex) || '-',
                         ex.notes || '-'
                     ]);
+                    if ((ex.warmupSets && ex.warmupSets > 0) || ex.warmupNotes?.trim()) {
+                        const wPrefix = ex.warmupSets && ex.warmupSets > 0
+                            ? `Precalentamiento (${ex.warmupSets} ${ex.warmupSets === 1 ? 'serie' : 'series'})`
+                            : 'Precalentamiento';
+                        const wText = ex.warmupNotes?.trim() ? `${wPrefix}: ${ex.warmupNotes.trim()}` : wPrefix;
+                        tableData.push([
+                            {
+                                content: `    ${wText}`,
+                                colSpan: 5,
+                                styles: { fillColor: [236, 247, 255], textColor: [3, 105, 161], fontStyle: 'italic', fontSize: 8.5 }
+                            }
+                        ]);
+                    }
                 });
             } else {
                 const ex = block.exercise;
@@ -215,6 +228,19 @@ export function exportRoutinesPDF(currentRoutine: RoutineConfig, action: 'share'
                     formatTargetSummary(ex) || '-',
                     ex.notes || '-'
                 ]);
+                if ((ex.warmupSets && ex.warmupSets > 0) || ex.warmupNotes?.trim()) {
+                    const wPrefix = ex.warmupSets && ex.warmupSets > 0
+                        ? `Precalentamiento (${ex.warmupSets} ${ex.warmupSets === 1 ? 'serie' : 'series'})`
+                        : 'Precalentamiento';
+                    const wText = ex.warmupNotes?.trim() ? `${wPrefix}: ${ex.warmupNotes.trim()}` : wPrefix;
+                    tableData.push([
+                        {
+                            content: `  ${wText}`,
+                            colSpan: 5,
+                            styles: { fillColor: [236, 247, 255], textColor: [3, 105, 161], fontStyle: 'italic', fontSize: 8.5 }
+                        }
+                    ]);
+                }
             }
         });
 
@@ -319,14 +345,28 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
             if (!sets || typeof sets !== 'object') return;
             const { exName, biserieName, targetSummary } = findExerciseContext(exId, data.routineId, currentRoutine);
 
-            const setKeys = Object.keys(sets).filter(
-                k =>
-                    k !== 'note' &&
-                    k !== 'done' &&
-                    sets[k] &&
-                    (sets[k].reps || sets[k].weight || sets[k].time || sets[k].done || hasRecordedDrops(sets[k].drops))
-            );
-            if (setKeys.length === 0 && !sets.note) return;
+            const warmupsObj = sets.warmups && typeof sets.warmups === 'object' ? sets.warmups : null;
+            const warmupKeys = warmupsObj
+                ? Object.keys(warmupsObj)
+                    .filter(wKey => {
+                        const w = warmupsObj[wKey];
+                        return w && (w.reps || w.weight || w.time || w.done);
+                    })
+                    .sort((a, b) => Number(a) - Number(b))
+                : [];
+
+            const setKeys = Object.keys(sets)
+                .filter(
+                    k =>
+                        k !== 'note' &&
+                        k !== 'done' &&
+                        k !== 'warmups' &&
+                        sets[k] &&
+                        (sets[k].reps || sets[k].weight || sets[k].time || sets[k].done || hasRecordedDrops(sets[k].drops))
+                )
+                .sort((a, b) => Number(a) - Number(b));
+
+            if (warmupKeys.length === 0 && setKeys.length === 0 && !sets.note) return;
 
             const prefix = biserieName ? `[${biserieName}] ` : '';
             const targetSuffix = targetSummary ? ` | Obj: ${targetSummary}` : '';
@@ -351,7 +391,21 @@ export function exportPDF(currentRoutine: RoutineConfig, startStr?: string, endS
                 ]);
             }
 
-            // Filas de las Series
+            // Filas de Precalentamiento (separadas de las series efectivas)
+            warmupKeys.forEach(wIdx => {
+                const w = warmupsObj[wIdx];
+                const warmupStyle = { fillColor: [240, 249, 255] as [number, number, number], textColor: [3, 105, 161] as [number, number, number] };
+                tableData.push([
+                    { content: `Precal. ${wIdx}`, styles: { ...warmupStyle, fontStyle: 'italic' } },
+                    { content: w.reps ? `${w.reps}` : '-', styles: warmupStyle },
+                    { content: w.weight ? `${w.weight} kg` : '-', styles: warmupStyle },
+                    { content: w.time ? `${w.time} s` : '-', styles: warmupStyle },
+                    { content: '-', styles: warmupStyle },
+                    { content: w.done ? 'Sí' : '-', styles: warmupStyle }
+                ]);
+            });
+
+            // Filas de las Series Efectivas
             setKeys.forEach(setIdx => {
                 const s = sets[setIdx];
                 const dropChain = formatDropsChain(s.drops, ' -> ');
@@ -422,40 +476,80 @@ export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endS
 
             let isFirstRowOfExercise = true;
 
-            Object.keys(sets).forEach(setIdx => {
-                if (setIdx === 'note' || setIdx === 'done') return;
-                const s = sets[setIdx];
-                if (s && (s.reps || s.weight || s.time || s.done || hasRecordedDrops(s.drops))) {
-                    const outDayNote = isFirstRowOfDay ? dayNoteRaw : '';
-                    const outExNote = isFirstRowOfExercise ? (sets.note || '') : '';
-                    const outCal = isFirstRowOfDay ? calories : '';
-                    const outDur = isFirstRowOfDay ? duration : '';
-                    const outAvg = isFirstRowOfDay ? avgHeartRate : '';
-                    const outMax = isFirstRowOfDay ? maxHeartRate : '';
-                    const dropChain = formatDropsChain(s.drops, ' -> ');
+            // Emitir series de precalentamiento antes de las efectivas (Serie = P1, P2...)
+            if (sets.warmups && typeof sets.warmups === 'object') {
+                Object.keys(sets.warmups)
+                    .sort((a, b) => Number(a) - Number(b))
+                    .forEach(wIdx => {
+                        const w = sets.warmups[wIdx];
+                        if (w && (w.reps || w.weight || w.time || w.done)) {
+                            const outDayNote = isFirstRowOfDay ? dayNoteRaw : '';
+                            const outExNote = isFirstRowOfExercise ? (sets.note || '') : '';
+                            const outCal = isFirstRowOfDay ? calories : '';
+                            const outDur = isFirstRowOfDay ? duration : '';
+                            const outAvg = isFirstRowOfDay ? avgHeartRate : '';
+                            const outMax = isFirstRowOfDay ? maxHeartRate : '';
 
-                    csvRows.push([
-                        dateStr,
-                        escapeCSV(biserieName),
-                        escapeCSV(exName),
-                        setIdx,
-                        s.reps || 0,
-                        s.weight || 0,
-                        s.time || 0,
-                        escapeCSV(dropChain),
-                        escapeCSV(targetSummary),
-                        escapeCSV(outExNote),
-                        escapeCSV(outDayNote),
-                        escapeCSV(outCal),
-                        escapeCSV(outDur),
-                        escapeCSV(outAvg),
-                        escapeCSV(outMax)
-                    ].join(','));
-                    
-                    isFirstRowOfDay = false;
-                    isFirstRowOfExercise = false;
-                }
-            });
+                            csvRows.push([
+                                dateStr,
+                                escapeCSV(biserieName),
+                                escapeCSV(exName),
+                                `P${wIdx}`,
+                                w.reps || 0,
+                                w.weight || 0,
+                                w.time || 0,
+                                escapeCSV(''),
+                                escapeCSV(targetSummary),
+                                escapeCSV(outExNote),
+                                escapeCSV(outDayNote),
+                                escapeCSV(outCal),
+                                escapeCSV(outDur),
+                                escapeCSV(outAvg),
+                                escapeCSV(outMax)
+                            ].join(','));
+
+                            isFirstRowOfDay = false;
+                            isFirstRowOfExercise = false;
+                        }
+                    });
+            }
+
+            Object.keys(sets)
+                .filter(setIdx => setIdx !== 'note' && setIdx !== 'done' && setIdx !== 'warmups')
+                .sort((a, b) => Number(a) - Number(b))
+                .forEach(setIdx => {
+                    const s = sets[setIdx];
+                    if (s && (s.reps || s.weight || s.time || s.done || hasRecordedDrops(s.drops))) {
+                        const outDayNote = isFirstRowOfDay ? dayNoteRaw : '';
+                        const outExNote = isFirstRowOfExercise ? (sets.note || '') : '';
+                        const outCal = isFirstRowOfDay ? calories : '';
+                        const outDur = isFirstRowOfDay ? duration : '';
+                        const outAvg = isFirstRowOfDay ? avgHeartRate : '';
+                        const outMax = isFirstRowOfDay ? maxHeartRate : '';
+                        const dropChain = formatDropsChain(s.drops, ' -> ');
+
+                        csvRows.push([
+                            dateStr,
+                            escapeCSV(biserieName),
+                            escapeCSV(exName),
+                            setIdx,
+                            s.reps || 0,
+                            s.weight || 0,
+                            s.time || 0,
+                            escapeCSV(dropChain),
+                            escapeCSV(targetSummary),
+                            escapeCSV(outExNote),
+                            escapeCSV(outDayNote),
+                            escapeCSV(outCal),
+                            escapeCSV(outDur),
+                            escapeCSV(outAvg),
+                            escapeCSV(outMax)
+                        ].join(','));
+                        
+                        isFirstRowOfDay = false;
+                        isFirstRowOfExercise = false;
+                    }
+                });
         });
     });
 
@@ -481,7 +575,7 @@ export function exportCSV(currentRoutine: RoutineConfig, startStr?: string, endS
 
 export function exportJSON(currentRoutine: RoutineConfig, startStr?: string, endStr?: string, action: 'share' | 'download' = 'share') {
     const dataToExport: any = {
-        version: "v12.2",
+        version: "v12.3",
         routine: currentRoutine,
         master_exercises: getMasterExercises(),
         logs: {}
@@ -624,7 +718,10 @@ function importCSV(file: File, currentRoutine: RoutineConfig, onComplete: (newCo
                 const dateStr = matchArray[0];
                 const isModern = hasDropSetFormat || hasBiserieFormat;
                 const exName = isModern ? matchArray[2] : matchArray[1];
-                const setIdx = parseInt(isModern ? matchArray[3] : matchArray[2]);
+                const rawSetToken = (isModern ? matchArray[3] : matchArray[2]).trim();
+                const warmupMatch = rawSetToken.match(/^P(\d+)$/i);
+                const isWarmupRow = Boolean(warmupMatch);
+                const setIdx = warmupMatch ? parseInt(warmupMatch[1], 10) : parseInt(rawSetToken, 10);
                 const reps = parseInt(isModern ? matchArray[4] : matchArray[3]);
                 const weight = parseFloat(isModern ? matchArray[5] : matchArray[4]);
                 const time = isModern
@@ -692,9 +789,6 @@ function importCSV(file: File, currentRoutine: RoutineConfig, onComplete: (newCo
                 const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
 
                 if (!data[exId]) data[exId] = {};
-                if (!data[exId][setIdx]) data[exId][setIdx] = {};
-
-                const existing = data[exId][setIdx] || {};
 
                 if (dayNote && !data._day_note_) {
                     data._day_note_ = dayNote;
@@ -704,17 +798,37 @@ function importCSV(file: File, currentRoutine: RoutineConfig, onComplete: (newCo
                 if (avgHeartRate && !data.avgHeartRate) data.avgHeartRate = avgHeartRate;
                 if (maxHeartRate && !data.maxHeartRate) data.maxHeartRate = maxHeartRate;
 
-                if (!existing.reps && !existing.weight && !existing.time && !existing.done && !hasRecordedDrops(existing.drops)) {
-                    data[exId][setIdx] = {
-                        reps: reps || '',
-                        weight: weight || '',
-                        time: time || '',
-                        done: (reps > 0 || weight > 0 || time > 0 || parsedDrops.length > 0),
-                        ...(parsedDrops.length > 0 ? { drops: parsedDrops } : {})
-                    };
-                    if (note) data[exId].note = note;
-                    localStorage.setItem(storageKey, JSON.stringify(data));
-                    importedCount++;
+                if (isWarmupRow) {
+                    if (!data[exId].warmups || typeof data[exId].warmups !== 'object') {
+                        data[exId].warmups = {};
+                    }
+                    const existingWarmup = data[exId].warmups[setIdx] || {};
+                    if (!existingWarmup.reps && !existingWarmup.weight && !existingWarmup.time && !existingWarmup.done) {
+                        data[exId].warmups[setIdx] = {
+                            reps: reps || '',
+                            weight: weight || '',
+                            time: time || '',
+                            done: (reps > 0 || weight > 0 || time > 0)
+                        };
+                        if (note) data[exId].note = note;
+                        localStorage.setItem(storageKey, JSON.stringify(data));
+                        importedCount++;
+                    }
+                } else {
+                    if (!data[exId][setIdx]) data[exId][setIdx] = {};
+                    const existing = data[exId][setIdx] || {};
+                    if (!existing.reps && !existing.weight && !existing.time && !existing.done && !hasRecordedDrops(existing.drops)) {
+                        data[exId][setIdx] = {
+                            reps: reps || '',
+                            weight: weight || '',
+                            time: time || '',
+                            done: (reps > 0 || weight > 0 || time > 0 || parsedDrops.length > 0),
+                            ...(parsedDrops.length > 0 ? { drops: parsedDrops } : {})
+                        };
+                        if (note) data[exId].note = note;
+                        localStorage.setItem(storageKey, JSON.stringify(data));
+                        importedCount++;
+                    }
                 }
             }
         }

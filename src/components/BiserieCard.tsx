@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Check, History, Pen, Target, X } from 'lucide-react';
 import { Exercise, SupersetGroup, DayLog } from '../types';
 import { getLastSessionData } from '../utils/storage';
-import { formatDateDMY, formatDropsChain, formatTargetSummary, normalizeDropSets } from '../utils/routineBlocks';
+import { formatDateDMY, formatDropsChain, formatTargetSummary, formatWarmupSummary, getEffectiveWarmupCount, normalizeDropSets } from '../utils/routineBlocks';
 import DropSetRows from './DropSetRows';
+import WarmupSetRows from './WarmupSetRows';
 
 interface Props {
   key?: React.Key;
@@ -13,6 +14,8 @@ interface Props {
   currentDate: Date;
   onUpdateLog: (exId: string, setIdx: number, field: string, val: any) => void;
   onToggleSet: (exId: string, setIdx: number) => void;
+  onUpdateWarmup: (exId: string, warmupIdx: number, field: string, val: any) => void;
+  onToggleWarmup: (exId: string, warmupIdx: number) => void;
   onUpdateNote: (exId: string, note: string) => void;
   onUpdateTarget: (exId: string, targetWeight: string, targetReps: string) => void;
 }
@@ -26,6 +29,8 @@ export default function BiserieCard({
   currentDate,
   onUpdateLog,
   onToggleSet,
+  onUpdateWarmup,
+  onToggleWarmup,
   onUpdateNote,
   onUpdateTarget
 }: Props) {
@@ -93,6 +98,7 @@ export default function BiserieCard({
           const exRounds = Math.max(1, ex.sets || 1);
           const exDropSets = normalizeDropSets(ex.dropSets, exRounds);
           const exDropLabel = exDropSets.length > 0 ? exDropSets.map(n => `R${n}`).join(', ') : null;
+          const exWarmupSummary = formatWarmupSummary(ex);
 
           return (
             <div key={ex.id} className={idx > 0 ? 'pt-3 border-t border-white/5' : ''}>
@@ -116,15 +122,23 @@ export default function BiserieCard({
                     Últ. vez: {formatDateDMY(lastSession.date)}
                   </span>
                 )}
-                {exDropLabel && (
+                {exWarmupSummary && (
                   <>
                     {lastSession && <span className="text-gray-600" aria-hidden="true">·</span>}
+                    <span className="text-sky-300/90 font-medium tabular-nums">
+                      Precal.: {exWarmupSummary}
+                    </span>
+                  </>
+                )}
+                {exDropLabel && (
+                  <>
+                    {(lastSession || exWarmupSummary) && <span className="text-gray-600" aria-hidden="true">·</span>}
                     <span className="text-amber-300/90 font-medium tabular-nums">
                       Drop Set: {exDropLabel}
                     </span>
                   </>
                 )}
-                {(lastSession || exDropLabel) && <span className="text-gray-600" aria-hidden="true">·</span>}
+                {(lastSession || exWarmupSummary || exDropLabel) && <span className="text-gray-600" aria-hidden="true">·</span>}
 
                 {!isEditingThisTarget && (
                   <button
@@ -211,6 +225,54 @@ export default function BiserieCard({
           );
         })}
       </div>
+
+      {/* Bloque de Precalentamiento previo antes de la Ronda 1 */}
+      {(() => {
+        const exercisesWithWarmup = exercises
+          .map((ex, idx) => {
+            const letter = LETTERS[idx] || `${idx + 1}`;
+            const warmupCount = getEffectiveWarmupCount(ex.warmupSets, dayLog[ex.id]?.warmups);
+            return { ex, letter, warmupCount };
+          })
+          .filter(({ ex, warmupCount }) => warmupCount > 0 || Boolean(ex.warmupNotes?.trim()));
+
+        if (exercisesWithWarmup.length === 0) return null;
+
+        return (
+          <div className="py-4 border-b border-white/10">
+            <div className="bg-sky-950/20 border border-sky-400/20 rounded-xl p-3.5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                  Precalentamiento previo
+                </span>
+                <span className="text-[11px] text-sky-300/70">Antes de Ronda 1</span>
+              </div>
+
+              {exercisesWithWarmup.map(({ ex, letter, warmupCount }, wIdx) => {
+                const lastSession = lastSessionsMap.get(ex.id);
+                return (
+                  <div key={`warmup_${ex.id}`} className={wIdx > 0 ? 'pt-3 border-t border-sky-400/15 space-y-2' : 'space-y-2'}>
+                    <div className="text-xs font-semibold text-white truncate">
+                      <span className="text-sky-300 mr-1.5">{letter} ·</span>
+                      {ex.name}
+                    </div>
+                    <WarmupSetRows
+                      count={warmupCount}
+                      warmupNotes={ex.warmupNotes}
+                      hasTime={ex.hasTime}
+                      warmupsLog={dayLog[ex.id]?.warmups}
+                      lastWarmups={lastSession?.warmups}
+                      lastSessionDate={lastSession?.date}
+                      onUpdateWarmup={(warmupIdx, field, val) => onUpdateWarmup(ex.id, warmupIdx, field, val)}
+                      onToggleWarmup={(warmupIdx) => onToggleWarmup(ex.id, warmupIdx)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Rondas agrupadas (cada ronda incluye solo los ejercicios con series suficientes) */}
       <div className="pt-4 space-y-5">

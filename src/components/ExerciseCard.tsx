@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Trash2, Pen, Check, History, ArrowUp, ArrowDown, Plus, Minus, Target, X } from 'lucide-react';
 import { Exercise } from '../types';
 import { getLastSessionData } from '../utils/storage';
-import { formatDateDMY, formatDropsChain, formatDropSetsSummary, formatTargetSummary, normalizeDropSets } from '../utils/routineBlocks';
+import { formatDateDMY, formatDropsChain, formatDropSetsSummary, formatTargetSummary, formatWarmupSummary, getEffectiveWarmupCount, normalizeDropSets } from '../utils/routineBlocks';
 import DropSetRows from './DropSetRows';
+import WarmupSetRows from './WarmupSetRows';
 
 interface Props {
   key?: React.Key;
@@ -13,6 +14,8 @@ interface Props {
   isEditMode: boolean;
   onUpdateLog: (setIdx: number, field: string, val: any) => void;
   onToggleSet: (setIdx: number) => void;
+  onUpdateWarmup?: (warmupIdx: number, field: string, val: any) => void;
+  onToggleWarmup?: (warmupIdx: number) => void;
   onUpdateNote: (note: string) => void;
   onUpdateTarget?: (targetWeight: string, targetReps: string) => void;
   onMoveUp: () => void;
@@ -26,7 +29,7 @@ interface Props {
 
 export default function ExerciseCard({
   exercise, dayLog, currentDate, isEditMode,
-  onUpdateLog, onToggleSet, onUpdateNote, onUpdateTarget,
+  onUpdateLog, onToggleSet, onUpdateWarmup, onToggleWarmup, onUpdateNote, onUpdateTarget,
   onMoveUp, onMoveDown, canMoveUp, canMoveDown, onDeactivate, onChangeSets, onUpdateExerciseNotes
 }: Props) {
   const lastSession = getLastSessionData(exercise.id, exercise.name, currentDate);
@@ -44,6 +47,9 @@ export default function ExerciseCard({
   const targetSummary = formatTargetSummary(exercise);
   const configuredDropSets = normalizeDropSets(exercise.dropSets, exercise.sets);
   const dropSetsSummary = formatDropSetsSummary(configuredDropSets);
+  const effectiveWarmupCount = getEffectiveWarmupCount(exercise.warmupSets, dayLog.warmups);
+  const warmupSummary = formatWarmupSummary(exercise);
+  const hasWarmupSection = effectiveWarmupCount > 0 || Boolean(exercise.warmupNotes?.trim());
 
   const handleSaveTarget = () => {
     if (onUpdateTarget) {
@@ -215,9 +221,18 @@ export default function ExerciseCard({
             </span>
           )}
 
-          {dropSetsSummary && (
+          {warmupSummary && (
             <>
               {lastSession && <span className="text-gray-600" aria-hidden="true">·</span>}
+              <span className="text-sky-300/90 font-medium tabular-nums">
+                Precal.: {warmupSummary}
+              </span>
+            </>
+          )}
+
+          {dropSetsSummary && (
+            <>
+              {(lastSession || warmupSummary) && <span className="text-gray-600" aria-hidden="true">·</span>}
               <span className="text-amber-300/90 font-medium tabular-nums">
                 Drop Set: {dropSetsSummary}
               </span>
@@ -226,7 +241,7 @@ export default function ExerciseCard({
 
           {!isEditMode && onUpdateTarget && !isEditingTarget && (
             <>
-              {(lastSession || dropSetsSummary) && <span className="text-gray-600" aria-hidden="true">·</span>}
+              {(lastSession || warmupSummary || dropSetsSummary) && <span className="text-gray-600" aria-hidden="true">·</span>}
               <button
                 type="button"
                 onClick={() => setIsEditingTarget(true)}
@@ -319,6 +334,37 @@ export default function ExerciseCard({
           <button tabIndex={-1} onClick={() => onChangeSets(1)} className="w-11 h-11 bg-black/30 border border-white/10 rounded-md flex items-center justify-center hover:bg-white/10">
             <Plus className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {hasWarmupSection && onUpdateWarmup && onToggleWarmup && (
+        <div className="mb-4 p-3.5 bg-sky-950/20 border border-sky-400/20 rounded-xl space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+              Precalentamiento
+            </span>
+            {effectiveWarmupCount > 0 && (
+              <span className="text-[11px] text-sky-300/70 tabular-nums">
+                {effectiveWarmupCount} {effectiveWarmupCount === 1 ? 'serie' : 'series'}
+              </span>
+            )}
+          </div>
+          <WarmupSetRows
+            count={effectiveWarmupCount}
+            warmupNotes={exercise.warmupNotes}
+            hasTime={exercise.hasTime}
+            warmupsLog={dayLog.warmups}
+            lastWarmups={lastSession?.warmups}
+            lastSessionDate={lastSession?.date}
+            onUpdateWarmup={onUpdateWarmup}
+            onToggleWarmup={onToggleWarmup}
+          />
+        </div>
+      )}
+
+      {hasWarmupSection && (
+        <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2.5">
+          Series efectivas
         </div>
       )}
 

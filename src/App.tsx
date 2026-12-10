@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Reorder, useDragControls } from 'motion/react';
 import { ChevronLeft, BookOpen, GripVertical, ArrowUpDown, ChevronRight, PenLine, Plus, Unlock, Lock, Download, Upload, Timer as TimerIcon, History, X, Home, Calendar, CheckCircle, Settings } from 'lucide-react';
-import { RoutineConfig, DayLog, Exercise, Routine } from './types';
+import { RoutineConfig, DayLog, Exercise, Routine, SetData } from './types';
 import { loadRoutineConfig, saveRoutineConfig, getDayLog, saveDayLog, getLastDayMetrics, getMasterExercises, updateMasterExerciseNote, deleteMasterExercise } from './utils/storage';
 import MasterManagerModal from './components/MasterManagerModal';
 import { runDeepCleanDeduplication } from './utils/dedup';
@@ -13,10 +13,18 @@ import AddExerciseModal from './components/AddExerciseModal';
 import RoutineHistoryModal from './components/RoutineHistoryModal';
 import EditRoutineView from './components/EditRoutineView';
 import CalendarView from './components/CalendarView';
-import { groupExercisesIntoBlocks, hasRecordedDrops } from './utils/routineBlocks';
+import { groupExercisesIntoBlocks, hasRecordedDrops, hasRecordedWarmups } from './utils/routineBlocks';
 
 const setEntryHasData = (entry: any): boolean =>
   Boolean(entry && typeof entry === 'object' && (entry.reps || entry.weight || entry.time || entry.done || hasRecordedDrops(entry.drops)));
+
+const exerciseLogHasData = (exData: any): boolean => {
+  if (!exData || typeof exData !== 'object') return false;
+  if (hasRecordedWarmups(exData.warmups)) return true;
+  return Object.keys(exData).some(
+    (setKey) => setKey !== 'note' && setKey !== 'warmups' && setEntryHasData(exData[setKey])
+  );
+};
 
 const SortableRoutineItem: React.FC<{ routine: Routine, onEdit: () => void, onStart: () => void }> = ({ routine, onEdit, onStart }) => {
     const controls = useDragControls();
@@ -195,12 +203,9 @@ export default function App() {
   if (dayLog) {
      for (const key of Object.keys(dayLog)) {
         if (!['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key)) {
-           const exData = dayLog[key];
-           for (const setKey of Object.keys(exData)) {
-              if (setKey !== 'note' && setEntryHasData(exData[setKey])) {
-                 currentLogHasData = true;
-                 break;
-              }
+           if (exerciseLogHasData(dayLog[key])) {
+              currentLogHasData = true;
+              break;
            }
         }
      }
@@ -219,7 +224,7 @@ export default function App() {
                   id: key,
                   name: key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
                   notes: '',
-                  sets: Object.keys(dayLog[key]).filter(k => k !== 'note').length || 1,
+                  sets: Object.keys(dayLog[key]).filter(k => k !== 'note' && k !== 'warmups').length || 1,
               });
           }
       });
@@ -245,7 +250,7 @@ export default function App() {
     // SELF HEALING FOR CORRUPTED routineId
     const loggedExerciseIds = Object.keys(log).filter(key => 
         !['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key) &&
-        Object.keys(log[key]).some(setKey => setKey !== 'note' && setEntryHasData(log[key][setKey]))
+        exerciseLogHasData(log[key])
     );
 
     if (loggedExerciseIds.length > 0 && log.routineId && routines[log.routineId]) {
@@ -415,12 +420,9 @@ export default function App() {
       if (tLog) {
          for (const key of Object.keys(tLog)) {
             if (!['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key)) {
-               const exData = tLog[key];
-               for (const setKey of Object.keys(exData)) {
-                  if (setKey !== 'note' && setEntryHasData(exData[setKey])) {
-                     tLogHasData = true;
-                     break;
-                  }
+               if (exerciseLogHasData(tLog[key])) {
+                  tLogHasData = true;
+                  break;
                }
             }
          }
@@ -465,15 +467,11 @@ export default function App() {
   if (todayLogState) {
     for (const key of Object.keys(todayLogState)) {
       if (!['routineId', '_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate'].includes(key)) {
-         const exData = todayLogState[key];
-         for (const setKey of Object.keys(exData)) {
-            if (setKey !== 'note' && setEntryHasData(exData[setKey])) {
-               todayHasExerciseData = true;
-               break;
-            }
+         if (exerciseLogHasData(todayLogState[key])) {
+            todayHasExerciseData = true;
+            break;
          }
       }
-      if (todayHasExerciseData) break;
     }
   }
 
@@ -568,7 +566,7 @@ export default function App() {
 
   const updateExerciseLog = (exId: string, setIdx: number, field: string, value: any) => {
     const exLog = dayLog[exId] || {};
-    const setLog = exLog[setIdx] || {};
+    const setLog = (exLog[setIdx] as SetData | undefined) || {};
     
     const newSetLog: any = { ...setLog };
     if (value === undefined) {
@@ -590,12 +588,60 @@ export default function App() {
 
   const toggleSetDone = (exId: string, setIdx: number) => {
     const exLog = dayLog[exId] || {};
-    const setLog = exLog[setIdx] || {};
+    const setLog = (exLog[setIdx] as SetData | undefined) || {};
     
     const newSetLog = { ...setLog, done: !setLog.done };
     const newExLog = { ...exLog, [setIdx]: newSetLog };
     const newDayLog = { ...dayLog, [exId]: newExLog };
     
+    setDayLog(newDayLog);
+    saveDayLog(currentDate, newDayLog);
+  };
+
+  const updateWarmupLog = (exId: string, warmupIdx: number, field: string, value: any) => {
+    const exLog = dayLog[exId] || {};
+    const prevWarmups = exLog.warmups || {};
+    const warmupLog = prevWarmups[warmupIdx] || {};
+
+    const newWarmupLog: any = { ...warmupLog };
+    if (value === undefined) {
+      delete newWarmupLog[field];
+    } else {
+      newWarmupLog[field] = value;
+    }
+
+    if (newWarmupLog.reps || newWarmupLog.weight || newWarmupLog.time) {
+      newWarmupLog.done = true;
+    }
+
+    const newExLog = {
+      ...exLog,
+      warmups: {
+        ...prevWarmups,
+        [warmupIdx]: newWarmupLog,
+      },
+    };
+    const newDayLog = { ...dayLog, [exId]: newExLog };
+
+    setDayLog(newDayLog);
+    saveDayLog(currentDate, newDayLog);
+  };
+
+  const toggleWarmupDone = (exId: string, warmupIdx: number) => {
+    const exLog = dayLog[exId] || {};
+    const prevWarmups = exLog.warmups || {};
+    const warmupLog = prevWarmups[warmupIdx] || {};
+
+    const newWarmupLog = { ...warmupLog, done: !warmupLog.done };
+    const newExLog = {
+      ...exLog,
+      warmups: {
+        ...prevWarmups,
+        [warmupIdx]: newWarmupLog,
+      },
+    };
+    const newDayLog = { ...dayLog, [exId]: newExLog };
+
     setDayLog(newDayLog);
     saveDayLog(currentDate, newDayLog);
   };
@@ -701,7 +747,7 @@ export default function App() {
               <h1 className="text-3xl font-black tracking-tight bg-gradient-to-br from-white via-gray-200 to-gray-500 bg-clip-text text-transparent mb-1">
                 Gym Tracker
               </h1>
-              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 12.2</div>
+              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 12.3</div>
             </div>
             <div className="flex gap-2">
               <button 
@@ -1100,6 +1146,8 @@ export default function App() {
                 currentDate={currentDate}
                 onUpdateLog={updateExerciseLog}
                 onToggleSet={toggleSetDone}
+                onUpdateWarmup={updateWarmupLog}
+                onToggleWarmup={toggleWarmupDone}
                 onUpdateNote={updateSessionNote}
                 onUpdateTarget={(exId, targetWeight, targetReps) =>
                   updateExerciseTarget(activeRoutineId, exId, targetWeight, targetReps)
@@ -1114,6 +1162,8 @@ export default function App() {
                 isEditMode={false}
                 onUpdateLog={(setIdx, field, val) => updateExerciseLog(block.exercise.id, setIdx, field, val)}
                 onToggleSet={(setIdx) => toggleSetDone(block.exercise.id, setIdx)}
+                onUpdateWarmup={(wIdx, field, val) => updateWarmupLog(block.exercise.id, wIdx, field, val)}
+                onToggleWarmup={(wIdx) => toggleWarmupDone(block.exercise.id, wIdx)}
                 onUpdateNote={(note) => updateSessionNote(block.exercise.id, note)}
                 onUpdateTarget={
                   activeRoutineId !== 'historic_imported'

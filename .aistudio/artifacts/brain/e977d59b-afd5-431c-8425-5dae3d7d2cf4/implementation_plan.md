@@ -1,25 +1,25 @@
-# Gym Tracker v12.2 — Tonos de Largada (3-2-1-YA) para Auriculares en Android
+# Gym Tracker v12.3 — Precalentamiento por Rutina y Superserie
 
-Actualización a **Versión 12.2** que incorpora una secuencia sonora estilo largada de Fórmula 1 (**3 tonos cortos en 3, 2, 1 y 1 tono largo agudo al llegar a 0**) diseñada para escucharse nítida sobre Spotify o YouTube Music en auriculares Android sin pausar tu música ni tener que mirar la pantalla.
+Actualización a **Versión 12.3** que suma soporte completo para **Precalentamiento (series de aproximación)** configurado exclusivamente dentro de cada rutina o superserie —independiente del diccionario global de ejercicios, igual que los Drop Sets—, con series registrables (`P1`, `P2`…) separadas de las series efectivas y reflejadas en todos tus reportes y respaldos.
 
 ## Revisión del Usuario y Decisiones Confirmadas
 
 > [!IMPORTANT]
-> Todas las preferencias ya fueron confirmadas y guiarán la implementación de la Versión 12.2 manteniendo intacto el resto de la app.
+> Todas las decisiones de diseño ya fueron confirmadas en la entrevista inicial y guiarán la implementación de la Versión 12.3 sin afectar ningún dato existente.
 
-- **Alcance de la señal sonora**: Activa en **ambas cuentas regresivas** — el **Temporizador de descanso** y la **preparación (`Prep`) del Cronómetro**.
-- **Secuencia de tonos**: **3 tonos cortos (`3`, `2`, `1`) + 1 tono largo y agudo al llegar a `0`**, acompañado de vibración sincronizada en Android.
-- **Plataforma objetivo**: Optimizado para **Android** con auriculares mientras suena Spotify o YouTube Music en segundo plano.
-- **Controles adicionales**: Incluye un botón de **Probar sonido** (para validar el volumen sobre tu música al instante) y un botón de **Silenciar / Activar sonido** con preferencia guardada.
-- **Versión**: Subida visible de la app y respaldos a **Version 12.2**.
+- **Interacción al entrenar**: **Series registrables (`P1`, `P2`…)** con campos de `Reps`, `Kg` (y `Seg` si aplica) más tilde de completado, acompañadas por la **nota guía** del precalentamiento e historial de la última sesión.
+- **Configuración en plantilla**: **Cantidad de series de precalentamiento (`0`, `1`, `2`…)** + **nota guía libre** por ejercicio dentro de cada rutina (no se arrastra entre rutinas distintas).
+- **Ubicación en Superseries**: **Bloque dedicado de "Precalentamiento previo" arriba de la Ronda 1**, manteniendo las rondas efectivas limpias.
+- **Exportaciones y respaldos**: Incluido y separado claramente de las series efectivas en **PDF de plantillas**, **PDF diario de evolución**, **CSV** (exportación e importación retrocompatible) y **backup JSON (`v12.3`)**.
+- **Versión**: Subida visible en la app y en los backups a **Version 12.3**.
 
 ---
 
 ## 1. Resumen y Concepto Principal
 
-- **Qué resuelve**: Te permite apoyar el celular o seguir con la vista en el equipo mientras escuchás música con auriculares, sabiendo con precisión exacta cuándo faltan 3 segundos para arrancar la serie o el ejercicio cronometrado.
-- **Contexto de uso**: Entrenamiento en gimnasio con celular Android, auriculares Bluetooth o cableados y Spotify / YouTube Music sonando continuamente.
-- **Valor principal**: Cero interrupción de tu música, cero dependencia visual de la pantalla en los últimos segundos de descanso, y señal auditiva inequívoca para largar justo a tiempo.
+- **Qué resuelve**: Un mismo ejercicio puede requerir 1 o 2 series progresivas de aproximación (o tanteo de tendón/articulación) cuando abre una rutina, y no requerir ningún precalentamiento en otra rutina donde ya llegás caliente desde un ejercicio anterior.
+- **Contexto de uso**: Planificación de plantillas con pautas claras de aproximación (% de carga, pausas cortas, avisos condicionales por molestias) y registro rápido durante la sesión sin mezclar el volumen de calentamiento con tus series efectivas.
+- **Valor principal**: Separación limpia entre calentamiento y trabajo efectivo tanto en la pantalla de entrenamiento como en tu historial y reportes, con 100% de compatibilidad hacia atrás.
 
 ---
 
@@ -27,80 +27,101 @@ Actualización a **Versión 12.2** que incorpora una secuencia sonora estilo lar
 
 ### Flujos Principales
 
-1. **Cuenta regresiva en el Temporizador de descanso (`01:30 → 00:00`)**
-   - Al tocar **Play**, el panel desbloquea el motor de audio de inmediato y activa el mantenimiento de pantalla despierta (**Wake Lock**) mientras corre el conteo.
-   - Al entrar en los últimos 3 segundos (`00:03`, `00:02`, `00:01`), los números toman un acento visual cálido (`amber-400`) y suena un **tono corto y nítido** en cada segundo junto a una vibración breve.
-   - Al llegar a `00:00`, suena el **tono largo y más agudo** de largada junto a una vibración más marcada, avisándote que terminó el descanso.
+1. **Configuración en el Editor de Plantilla y al Añadir Ejercicio**
+   - Cada ejercicio de una rutina —suelto o integrante de una Superserie— incorpora un control compacto de **Precalentamiento (solo esta rutina)** con un selector numérico (`0`, `1`, `2`…).
+   - Al elegir `1` o más series, se despliega el campo de **Nota guía de precalentamiento** donde podés anotar pautas concretas (por ejemplo: *"Obligatorio — S1: 30 kg (50%) × 8 (45 s) | S2: 45–50 kg (80%) × 3–5 (1 min)"* o *"Tanteo de codo: 20–25 kg × 6–8"*).
+   - Al elegir un ejercicio existente desde el repositorio para agregarlo a otra rutina, **no** se copia su precalentamiento de otras rutinas: siempre arranca en `0` para que decidas si en esa rutina puntual hace falta o no.
 
-2. **Cuenta regresiva de preparación en el Cronómetro (`Prep: 15s → 0s`)**
-   - Al iniciar el Cronómetro con tiempo de preparación, ocurre exactamente la misma secuencia de largada en los últimos `3`, `2`, `1` segundos y el tono largo agudo en `0`, momento en que el cronómetro comienza a contar hacia arriba automáticamente.
-   - Si ajustás el `Prep` a `0s`, el cronómetro arranca directo sin tonos previos.
+2. **Entrenamiento — Tarjeta de Ejercicio Suelto**
+   - Si el ejercicio tiene precalentamiento configurado (o ya tiene series de precalentamiento cargadas ese día), aparece arriba de las series efectivas una sección diferenciada **"Precalentamiento"** con tono cian/celeste sobrio (`sky-400`):
+     - Muestra la **nota guía** de precalentamiento.
+     - Lista las filas registrables **`P1`**, **`P2`**… con `Reps`, `Kg` (y `Seg` si el ejercicio registra tiempo) y botón de tilde circular, más el historial de la última vez que hiciste esa serie de aproximación.
+   - Debajo, un subtítulo discreto **"Series efectivas"** separa visualmente las series principales (`#1`, `#2`, `#3`…) con sus Drop Sets e historial propio, sin mezclarlas nunca.
 
-3. **Probar sonido y Silenciar**
-   - Debajo del botón de reinicio del panel del temporizador se agrega una barra compacta y táctil con dos controles discretos:
-     - **Botón Silencio / Sonido**: alterna entre sonido activo y silenciado (se recuerda entre sesiones).
-     - **Botón Probar sonido**: dispara una secuencia rápida de prueba (`pip - pip - pip - PIII`) para que puedas regular el volumen con tus auriculares y Spotify sonando antes de empezar.
+3. **Entrenamiento — Tarjeta de Superserie**
+   - Si uno o más ejercicios de la Superserie llevan precalentamiento, aparece un bloque dedicado **"Precalentamiento previo"** inmediatamente antes de **`Ronda 1 de N`**.
+   - Dentro de ese bloque se muestran únicamente los ejercicios que requieren calentamiento, con su letra identificatoria (`A`, `B`…), su nota guía y sus filas registrables (`P1`, `P2`…) con referencia de última sesión.
+   - A continuación continúan normalmente `Ronda 1`, `Ronda 2`, etc. con las series efectivas y sus Drop Sets.
+
+4. **Reportes y Respaldo / Restauración**
+   - **PDF de Plantillas**: Muestra cuántas series de precalentamiento tiene cada ejercicio en esa rutina junto con su nota guía (claramente diferenciada de las aclaraciones técnicas globales y del objetivo).
+   - **PDF Diario de Evolución**: Lista las series de precalentamiento antes de las series efectivas etiquetadas como `Precal. 1`, `Precal. 2` con un sombreado suave distinto al de `Serie 1` / `Ronda 1`.
+   - **Exportación / Importación CSV**: Exporta las filas de precalentamiento usando el identificador `P1`, `P2`… en la columna `Serie` (manteniendo intacta la estructura de columnas para máxima compatibilidad) y las restaura automáticamente en el bloque de precalentamiento al reimportar.
+   - **Backup / Restauración JSON (`v12.3`)**: Guarda y restaura la configuración de precalentamiento por rutina y todos los registros diarios cargados, 100% compatible con respaldos de versiones anteriores.
 
 ### Identidad Visual y Ergonomía Móvil
 
-- **Estética coherente**: Se conserva el diseño oscuro full-screen de alto contraste del panel del temporizador (`slate-950/95`), manteniendo el protagonismo absoluto de los dígitos gigantes en `tabular-nums`.
-- **Feedback visual en los últimos 3 segundos**: Transición limpia del color del dígito en `3`, `2`, `1` a `amber-400` para reforzar la cuenta regresiva incluso con visión periférica, sin animaciones exageradas ni distracciones.
-- **Ergonomía táctil**: Los controles de audio (`Sonido` y `Probar sonido`) tienen altura mínima de `44px`, separación cómoda y etiquetas claras en castellano argentino.
+- **Código cromático coherente y sin ruido**:
+  - **Verde esmeralda (`emerald-400`)**: Series efectivas completadas, Superseries y acciones primarias.
+  - **Ámbar (`amber-400`)**: Drop Sets y objetivos para la próxima sesión.
+  - **Celeste / Cian suave (`sky-400`)**: Precalentamiento (`P1`, `P2`… y notas guía), logrando distinguir de un vistazo las 3 fases de carga sin sobrecargar la vista.
+- **Ergonomía táctil**: Todos los inputs de precalentamiento mantienen altura mínima de `44px`, alineación numérica `tabular-nums` y tildes de `44×44px` cómodos para usar con una sola mano.
 
 ---
 
 ## 3. Decisiones Clave de Producto y Criterios
 
-- **Síntesis pura con Web Audio API (sin archivos MP3/WAV)**
-  - *Enfoque elegido*: Generar los tonos mediante osciladores senoidales/triangulares controlados con envolvente suave (ataque/caída sin chasquidos) en un único `AudioContext` reutilizable.
-  - *Por qué*: En Android Chrome, Web Audio API se mezcla directamente sobre Spotify y YouTube Music **sin robar el foco multimedia ni pausar la canción** (algo que sí suele pasar con etiquetas `<audio>` tradicionales), además de funcionar 100% offline y con latencia casi nula.
-  - *Alternativa descartada*: Reproducir audios MP3 embebidos, que suelen pausar apps de música en Android y pueden fallar por políticas de autoplay.
+- **Precalentamiento guardado en la rutina, nunca en el ejercicio maestro**
+  - *Enfoque elegido*: Almacenar `warmupSets` y `warmupNotes` únicamente en la instancia del ejercicio dentro de cada rutina.
+  - *Por qué*: Respeta exactamente que un ejercicio pueda llevar 2 series de aproximación en una rutina y ninguna en otra (por ejemplo, cuando ya venís caliente del ejercicio anterior).
 
-- **Precisión temporal basada en reloj real + Screen Wake Lock**
-  - *Enfoque elegido*: Calcular el tiempo restante contra un timestamp objetivo (`Date.now()`) y solicitar `navigator.wakeLock.request('screen')` mientras la cuenta regresiva esté activa.
-  - *Por qué*: Evita que la pantalla se apague en medio de un descanso de 90 segundos (lo que suspendería el audio en el navegador) y garantiza que los tonos `3-2-1-0` suenen a ritmo exacto sin atrasos ni repeticiones.
+- **Almacenamiento diario separado de las series efectivas**
+  - *Enfoque elegido*: Guardar las series de precalentamiento registradas en un sub-bloque propio (`warmups`) dentro del registro diario de cada ejercicio, separado de las claves numéricas `1, 2, 3…` de las series efectivas.
+  - *Por qué*: Evita cualquier colisión con las series efectivas, mantiene intacto el historial de "Última vez" para las series de trabajo y garantiza compatibilidad total con todos los backups anteriores.
 
-- **Frecuencias calibradas para sobresalir sobre música**
-  - *Enfoque elegido*: Tonos cortos en `~740 Hz` (`140 ms`) para `3`, `2`, `1` y tono largo en `~1320 Hz` (`600 ms`) para `0`, con leve refuerzo armónico y ganancia controlada para máxima claridad sin saturar ni lastimar el oído.
-  - *Por qué*: El contraste de casi una octava entre los 3 avisos previos y la señal de largada es inconfundible incluso con música de gimnasio a volumen medio-alto.
+- **Identificador `P1`, `P2` en CSV sin romper columnas previas**
+  - *Enfoque elegido*: Reutilizar la columna `Serie` del CSV con el prefijo `P` (`P1`, `P2`) para distinguir precalentamiento de las series efectivas (`1`, `2`, `3`).
+  - *Por qué*: Mantiene las tablas legibles en Excel/Google Sheets sin ensanchar el archivo con columnas vacías y conserva retrocompatibilidad total al importar CSVs de v11/v12.
 
 ---
 
 ## 4. Arquitectura Técnica y Estrategia de Datos *(Referencia Técnica)*
 
-### Diagrama de Arquitectura y Flujo de Audio
+### Diagrama de Arquitectura y Flujo de Datos
 
 ```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Panel del Temporizador                          │
-│  ┌──────────────────────────┐    ┌──────────────────────────────────┐  │
-│  │ Modo Temporizador (1:30) │    │ Modo Cronómetro (Prep -> Conteo) │  │
-│  │ • Reloj por timestamp    │    │ • Prep regresivo por timestamp   │  │
-│  │ • Dispara cues 3,2,1,0   │    │ • Dispara cues 3,2,1,0 -> Start  │  │
-│  └────────────┬─────────────┘    └────────────────┬─────────────────┘  │
-│               └─────────────────┬─────────────────┘                    │
-│                                 ▼                                      │
-│  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │               Controlador de Señales y Pantalla                  │  │
-│  │  • Motor Web Audio (AudioContext único desbloqueado en Play)     │  │
-│  │    ├─ playCountdownTick()  -> 740 Hz corto (140 ms) + vibración  │  │
-│  │    ├─ playCountdownGo()    -> 1320 Hz largo (600 ms) + vibración │  │
-│  │    └─ playCountdownPreview() -> secuencia rápida de prueba       │  │
-│  │  • Screen Wake Lock (activo en cuenta regresiva, libre al parar) │  │
-│  │  • Preferencia de silencio persistida en almacenamiento local    │  │
-│  └──────────────────────────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                       Almacenamiento Local (navegador)                  │
+│  ┌──────────────────────┐  ┌───────────────────────┐  ┌──────────────┐  │
+│  │ Diccionario Maestro  │  │ Configuración Rutinas │  │ Logs Diarios │  │
+│  │ (sin precalentamiento│  │ (por ejercicio:       │  │ (por ejerc.: │  │
+│  │  ni drop sets)       │  │  warmupSets,          │  │  warmups{},  │  │
+│  │                      │  │  warmupNotes,         │  │  1..N +      │  │
+│  │                      │  │  dropSets, objetivos) │  │  drops[])    │  │
+│  └──────────┬───────────┘  └───────────┬───────────┘  └──────┬───────┘  │
+└─────────────┼──────────────────────────┼─────────────────────┼──────────┘
+              │                          │                     │
+              ▼                          ▼                     ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    Estado Principal de la Aplicación                    │
+│  • updateWarmupLog(exId, warmupIdx, field, val)                         │
+│  • toggleWarmupDone(exId, warmupIdx)                                    │
+│  • Detección de actividad del día e historial previo (incluye warmups)  │
+└───────┬──────────────────────────┬───────────────────────────┬──────────┘
+        │                          │                           │
+        ▼                          ▼                           ▼
+┌───────────────┐        ┌───────────────────┐       ┌────────────────────┐
+│ Plantillas    │        │ Entrenamiento     │       │ Exportar / Backup  │
+│ • Editor de   │        │ • Tarjeta Simple  │       │ • Plantillas PDF   │
+│   Rutina      │        │   (Precal. ->     │       │ • Evolución PDF    │
+│ • Modal Alta  │        │    Efectivas)     │       │   (Precal. 1..N)   │
+│   (arranca 0) │        │ • Superserie      │       │ • CSV (P1, P2...)  │
+│               │        │   (Bloque previo  │       │ • JSON v12.3       │
+│               │        │    antes Ronda 1) │       │                    │
+└───────────────┘        └───────────────────┘       └────────────────────┘
 ```
 
-### Modelo de Datos y Estado
+### Modelo de Datos y Compatibilidad
 
-- **Preferencia de sonido**: Clave simple en almacenamiento local (`gym_timer_muted`) que persiste si el usuario activó el modo silencio; por defecto el sonido viene activado.
-- **Control anti-duplicado de tonos**: Referencia interna que registra el último segundo anunciado (`lastCueRef`) para garantizar que cada marca (`3`, `2`, `1`, `0`) suene exactamente una vez aunque se pause, reanude o ajuste el tiempo con `-30s` / `+30s` / `-5s` / `+5s`.
+- **Ejercicio dentro de una rutina**: Dos campos opcionales — `warmupSets?: number` (entero `>= 1` cuando está activo; omitido si es `0`) y `warmupNotes?: string` (guía libre de aproximación).
+- **Registro diario de un ejercicio**: Campo opcional `warmups?: Record<number, SetData>` indexado en base 1 (`1`, `2`, `3`…), totalmente independiente de las series efectivas.
+- **Compatibilidad hacia atrás**: Todos los campos son opcionales; cualquier rutina, entrenamiento o backup de versiones anteriores (v11 / v12.0 / v12.1 / v12.2) continúa funcionando sin migración.
 
 ### Mapa de Interacciones y Mutaciones de Estado
 
-- **Play / Reanudar (Temporizador o Cronómetro)**: Llama de inmediato a `unlockAudio()` dentro del evento táctil del usuario, calcula `targetEndTime = Date.now() + remainingSeconds * 1000`, solicita Wake Lock y arranca el tick de alta frecuencia (`100 ms`) que deriva el segundo restante exacto.
-- **Ajustes rápidos (`-30s`, `+30s`, `-5s`, `+5s`)**: Si el conteo está corriendo, desplazan `targetEndTime` en caliente y resetean `lastCueRef` si el tiempo vuelve a superar los 3 segundos.
-- **Silenciar / Activar**: Actualiza el estado visual del botón y guarda en `localStorage`; cuando está silenciado se omiten los tonos de audio pero se mantiene la vibración táctil del celular.
-- **Probar sonido**: Desbloquea el `AudioContext` y reproduce una vista previa compacta (`3-2-1-YA` en ~1,3 s) cancelando cualquier prueba previa si se toca dos veces seguidas.
-- **Limpieza al pausar / reiniciar / cerrar**: Libera el Screen Wake Lock y cancela temporizadores pendientes sin dejar recursos abiertos.
+- **Editor de Rutina y Modal de Alta**: Stepper `-` / `+` para `warmupSets` y campo de `warmupNotes`; si el usuario vuelve `warmupSets` a `0`, se limpia `warmupSets` (y opcionalmente oculta el campo manteniendo la interfaz limpia).
+- **Tarjetas de Entrenamiento (Simple y Superserie)**:
+  - Calculan la cantidad visible de filas de precalentamiento como el máximo entre `exercise.warmupSets || 0` y los índices ya registrados en `dayLog[ex.id]?.warmups` para ese día, asegurando que datos históricos cargados nunca queden ocultos aunque después edites la plantilla.
+  - Al ingresar `reps`, `weight` o `time` en una serie de precalentamiento, se marca automáticamente como completada (`done: true`) y se guarda inmediatamente en el registro del día.
+- **Historial de "Última vez"**: Busca también `lastSession.warmups?.[idx]` y muestra debajo de cada fila `P1`, `P2`… qué peso y repeticiones usaste en tu sesión anterior.
+- **Exportación e Importación**: Actualización completa de PDF de plantillas, PDF diario, CSV con soporte `P1`/`P2` y backup JSON versión `v12.3`.

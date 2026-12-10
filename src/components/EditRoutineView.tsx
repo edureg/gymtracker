@@ -82,6 +82,70 @@ const DropSetSelector: React.FC<DropSetSelectorProps> = ({ sets, dropSets, prefi
   );
 };
 
+interface WarmupConfigControlProps {
+  warmupSets?: number;
+  warmupNotes?: string;
+  onChange: (updates: Partial<Exercise>) => void;
+}
+
+const WarmupConfigControl: React.FC<WarmupConfigControlProps> = ({ warmupSets, warmupNotes, onChange }) => {
+  const count = Math.max(0, Math.floor(warmupSets || 0));
+
+  const setCount = (nextCount: number) => {
+    const safe = Math.max(0, Math.min(10, nextCount));
+    if (safe === 0) {
+      onChange({ warmupSets: undefined, warmupNotes: undefined });
+    } else {
+      onChange({ warmupSets: safe });
+    }
+  };
+
+  return (
+    <div className="pt-1.5 border-t border-white/5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-sky-300/90">
+            Precalentamiento
+          </span>
+          <span className="text-[11px] text-gray-500">
+            {count > 0 ? `(${count} ${count === 1 ? 'serie' : 'series'})` : '(No)'}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 bg-black/50 rounded-lg p-1">
+          <button
+            type="button"
+            onClick={() => setCount(count - 1)}
+            disabled={count === 0}
+            className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-white disabled:opacity-30 bg-white/5 rounded-md"
+          >
+            -
+          </button>
+          <span className={`w-6 text-center font-bold text-xs tabular-nums ${count > 0 ? 'text-sky-300' : 'text-gray-500'}`}>
+            {count}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCount(count + 1)}
+            className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-white bg-white/5 rounded-md"
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      {(count > 0 || Boolean(warmupNotes?.trim())) && (
+        <textarea
+          value={warmupNotes || ''}
+          onChange={(e) => onChange({ warmupNotes: e.target.value })}
+          rows={2}
+          placeholder="Guía de precalentamiento (ej. S1: 30 kg 50% × 8, 45 s | S2: 45-50 kg × 3-5, 1 min)..."
+          className="w-full bg-black/35 border border-sky-400/25 rounded-lg py-1.5 px-2.5 text-xs text-sky-100 placeholder:text-gray-500 focus:outline-none focus:border-sky-400 resize-y"
+        />
+      )}
+    </div>
+  );
+};
+
 interface InlineRenameBoxProps {
   initialName: string;
   onSave: (newName: string) => string | null;
@@ -279,6 +343,12 @@ const SortableSingleItem: React.FC<SortableSingleProps> = ({
             dropSets={ex.dropSets}
             prefix="S"
             onChange={(nextDropSets) => onUpdate(ex.id, { dropSets: nextDropSets })}
+          />
+
+          <WarmupConfigControl
+            warmupSets={ex.warmupSets}
+            warmupNotes={ex.warmupNotes}
+            onChange={(updates) => onUpdate(ex.id, updates)}
           />
         </div>
       </div>
@@ -508,6 +578,12 @@ const SortableSupersetItem: React.FC<SortableSupersetProps> = ({
                 prefix="R"
                 onChange={(nextDropSets) => onUpdateExercise(ex.id, { dropSets: nextDropSets })}
               />
+
+              <WarmupConfigControl
+                warmupSets={ex.warmupSets}
+                warmupNotes={ex.warmupNotes}
+                onChange={(updates) => onUpdateExercise(ex.id, updates)}
+              />
             </div>
           ))}
 
@@ -566,6 +642,12 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRen
         else delete merged.dropSets;
       } else if ('dropSets' in updates && (!updates.dropSets || updates.dropSets.length === 0)) {
         delete merged.dropSets;
+      }
+      if ('warmupSets' in updates && (!updates.warmupSets || updates.warmupSets <= 0)) {
+        delete merged.warmupSets;
+      }
+      if ('warmupNotes' in updates && !updates.warmupNotes) {
+        delete merged.warmupNotes;
       }
       return merged;
     });

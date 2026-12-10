@@ -1,4 +1,4 @@
-import { DropSetEntry, Exercise, SupersetGroup } from '../types';
+import { DropSetEntry, Exercise, SetData, SupersetGroup } from '../types';
 
 export type RoutineBlock =
   | { type: 'single'; exercise: Exercise }
@@ -90,6 +90,49 @@ export function formatDropsChain(drops?: DropSetEntry[], separator = ' → '): s
     else if (r) parts.push(`${r}reps`);
   }
   return parts.join(separator);
+}
+
+export function hasRecordedWarmups(warmups?: Record<number, SetData>): boolean {
+  if (!warmups || typeof warmups !== 'object') return false;
+  return Object.values(warmups).some(
+    entry =>
+      entry &&
+      typeof entry === 'object' &&
+      Boolean(entry.reps || entry.weight || entry.time || entry.done)
+  );
+}
+
+export function getEffectiveWarmupCount(
+  configuredWarmupSets?: number,
+  warmupsLog?: Record<number, SetData>
+): number {
+  const base = Math.max(0, Math.floor(configuredWarmupSets || 0));
+  if (!warmupsLog || typeof warmupsLog !== 'object') return base;
+  let maxLogged = 0;
+  for (const [k, entry] of Object.entries(warmupsLog)) {
+    const idx = parseInt(k, 10);
+    if (
+      !isNaN(idx) &&
+      idx > maxLogged &&
+      entry &&
+      typeof entry === 'object' &&
+      (entry.reps || entry.weight || entry.time || entry.done)
+    ) {
+      maxLogged = idx;
+    }
+  }
+  return Math.max(base, maxLogged);
+}
+
+export function formatWarmupSummary(ex: Pick<Exercise, 'warmupSets' | 'warmupNotes'>): string | null {
+  const count = Math.max(0, Math.floor(ex.warmupSets || 0));
+  if (count > 0) {
+    return `${count} ${count === 1 ? 'serie' : 'series'}`;
+  }
+  if (ex.warmupNotes?.trim()) {
+    return 'Sí';
+  }
+  return null;
 }
 
 export function formatDateDMY(isoDate: string): string {
