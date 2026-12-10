@@ -20,14 +20,14 @@ export default function MasterManagerModal({ masterDict, routineConfig, onClose,
   const sortedExercises = Object.values(masterDict).sort((a, b) => a.name.localeCompare(b.name));
 
   const handleDelete = (exId: string, exName: string) => {
-    // Check if active in any routine
-    const activeRoutines = Object.values(routineConfig).filter(r => 
+    // Check if used in any active or archived routine
+    const usedInRoutines = Object.values(routineConfig).filter(r => 
         r.exercises?.some(ex => ex.id === exId && ex.isActive !== false)
     );
 
-    if (activeRoutines.length > 0) {
-        const routineNames = activeRoutines.map(r => r.title).join(', ');
-        alert(`⚠️ No podés borrar "${exName}" porque está activo en: ${routineNames}. Por favor, quitalo de esas rutinas primero.`);
+    if (usedInRoutines.length > 0) {
+        const routineNames = usedInRoutines.map(r => r.archived ? `${r.title} (archivada)` : r.title).join(', ');
+        alert(`⚠️ No podés borrar "${exName}" porque figura en: ${routineNames}. Por favor, quitalo de esas rutinas primero.`);
         return;
     }
 
@@ -84,7 +84,10 @@ export default function MasterManagerModal({ masterDict, routineConfig, onClose,
             <div className="flex flex-col gap-3">
                 {sortedExercises.map(m => {
                     const activeIn = Object.values(routineConfig)
-                        .filter(r => r.exercises?.some(ex => ex.id === m.id && ex.isActive !== false))
+                        .filter(r => !r.archived && r.exercises?.some(ex => ex.id === m.id && ex.isActive !== false))
+                        .map(r => r.title);
+                    const archivedIn = Object.values(routineConfig)
+                        .filter(r => r.archived && r.exercises?.some(ex => ex.id === m.id && ex.isActive !== false))
                         .map(r => r.title);
 
                     if (editingId === m.id) {
@@ -143,9 +146,18 @@ export default function MasterManagerModal({ masterDict, routineConfig, onClose,
                                 </h3>
                                 {m.notes && <p className="text-sm text-gray-400 mt-1">{m.notes}</p>}
                                 
-                                {activeIn.length > 0 && (
-                                    <div className="flex items-center gap-1.5 mt-3 text-xs text-blue-400 bg-blue-400/10 inline-flex px-2 py-1 rounded-md">
-                                        <Info className="w-3 h-3" /> Activo en: {activeIn.join(', ')}
+                                {(activeIn.length > 0 || archivedIn.length > 0) && (
+                                    <div className="flex flex-wrap gap-1.5 mt-3">
+                                        {activeIn.length > 0 && (
+                                            <div className="flex items-center gap-1.5 text-xs text-blue-400 bg-blue-400/10 px-2 py-1 rounded-md">
+                                                <Info className="w-3 h-3 shrink-0" /> Activo en: {activeIn.join(', ')}
+                                            </div>
+                                        )}
+                                        {archivedIn.length > 0 && (
+                                            <div className="flex items-center gap-1.5 text-xs text-amber-300/80 bg-amber-400/10 px-2 py-1 rounded-md">
+                                                <Info className="w-3 h-3 shrink-0" /> En archivadas: {archivedIn.join(', ')}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

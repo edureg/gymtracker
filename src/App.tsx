@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Reorder, useDragControls } from 'motion/react';
-import { ChevronLeft, BookOpen, GripVertical, ArrowUpDown, ChevronRight, PenLine, Plus, Unlock, Lock, Download, Upload, Timer as TimerIcon, History, X, Home, Calendar, CheckCircle, Settings } from 'lucide-react';
+import { ChevronLeft, BookOpen, GripVertical, ArrowUpDown, ChevronRight, ChevronDown, ChevronUp, PenLine, Plus, Unlock, Lock, Download, Upload, Timer as TimerIcon, History, X, Home, Calendar, CheckCircle, Settings, Archive, ArchiveRestore, Check } from 'lucide-react';
 import { RoutineConfig, DayLog, Exercise, Routine, SetData } from './types';
 import { loadRoutineConfig, saveRoutineConfig, getDayLog, saveDayLog, getLastDayMetrics, getMasterExercises, updateMasterExerciseNote, deleteMasterExercise } from './utils/storage';
 import MasterManagerModal from './components/MasterManagerModal';
 import { runDeepCleanDeduplication } from './utils/dedup';
-import { exportCSV, exportJSON, exportPDF, importFile, exportRoutinesPDF, exportMasterDict } from './utils/exportImport';
+import { exportCSV, exportJSON, exportPDF, importFile, exportRoutinesPDF, exportMasterDict, exportArchivedRoutinesPDF, exportArchivedPDF, exportArchivedCSV } from './utils/exportImport';
 import ExerciseCard from './components/ExerciseCard';
 import BiserieCard from './components/BiserieCard';
 import TimerPanel from './components/TimerPanel';
@@ -66,6 +66,9 @@ export default function App() {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isMasterManagerOpen, setIsMasterManagerOpen] = useState(false);
   const [isReorderingRoutines, setIsReorderingRoutines] = useState(false);
+  const [isSelectingToArchive, setIsSelectingToArchive] = useState(false);
+  const [selectedForArchive, setSelectedForArchive] = useState<string[]>([]);
+  const [isArchivedOpen, setIsArchivedOpen] = useState(false);
   const [exportRangeType, setExportRangeType] = useState<'30_days' | 'custom' | 'all'>('30_days');
   const [exportStartDate, setExportStartDate] = useState(() => {
     const d = new Date();
@@ -323,7 +326,7 @@ export default function App() {
     openExportModal();
   };
 
-  const executeExport = (type: 'csv' | 'json' | 'pdf' | 'all', action: 'share' | 'download' = 'share') => {
+  const resolveExportRange = () => {
     let startStr: string | undefined;
     let endStr: string | undefined;
 
@@ -336,6 +339,12 @@ export default function App() {
       endStr = exportEndDate;
     }
 
+    return { startStr, endStr };
+  };
+
+  const executeExport = (type: 'csv' | 'json' | 'pdf' | 'all', action: 'share' | 'download' = 'share') => {
+    const { startStr, endStr } = resolveExportRange();
+
     if (type === 'csv' || type === 'all') {
       exportCSV(routineConfig, startStr, endStr, action);
     }
@@ -347,6 +356,56 @@ export default function App() {
     }
 
     closeExportModal();
+  };
+
+  const executeArchivedExport = (
+    type: 'templates_pdf' | 'logs_pdf' | 'logs_csv',
+    action: 'share' | 'download' = 'share'
+  ) => {
+    const { startStr, endStr } = resolveExportRange();
+
+    if (type === 'templates_pdf') {
+      exportArchivedRoutinesPDF(routineConfig, action);
+    } else if (type === 'logs_pdf') {
+      exportArchivedPDF(routineConfig, startStr, endStr, action);
+    } else if (type === 'logs_csv') {
+      exportArchivedCSV(routineConfig, startStr, endStr, action);
+    }
+
+    closeExportModal();
+  };
+
+  const archiveRoutines = (routineIds: string[]) => {
+    if (routineIds.length === 0) return;
+    const idSet = new Set(routineIds);
+    const newConfig: RoutineConfig = {};
+    Object.keys(routineConfig).forEach((rId) => {
+      const r = routineConfig[rId];
+      newConfig[rId] = idSet.has(rId) ? { ...r, archived: true } : r;
+    });
+    setRoutineConfig(newConfig);
+    saveRoutineConfig(newConfig);
+    setIsSelectingToArchive(false);
+    setSelectedForArchive([]);
+  };
+
+  const unarchiveRoutine = (routineId: string) => {
+    const target = routineConfig[routineId];
+    if (!target) return;
+    const restored: Routine = { ...target };
+    delete restored.archived;
+    const newConfig: RoutineConfig = {
+      ...routineConfig,
+      [routineId]: restored,
+    };
+    setRoutineConfig(newConfig);
+    saveRoutineConfig(newConfig);
+  };
+
+  const toggleSelectForArchive = (routineId: string) => {
+    setSelectedForArchive((prev) =>
+      prev.includes(routineId) ? prev.filter((id) => id !== routineId) : [...prev, routineId]
+    );
   };
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -738,6 +797,10 @@ export default function App() {
   const activeIdsToday = new Set(activeExercises.map(e => e.id));
   const exerciseBank = Array.from(allExercisesMap.values()).filter(ex => !activeIdsToday.has(ex.id));
 
+  const allRoutinesList = Object.values(routineConfig) as Routine[];
+  const activeRoutinesList = allRoutinesList.filter(r => !r.archived);
+  const archivedRoutinesList = allRoutinesList.filter(r => Boolean(r.archived));
+
   return (
     <div className="max-w-[600px] mx-auto pb-24 px-4 pt-5">
       {currentView === 'home' ? (
@@ -747,7 +810,7 @@ export default function App() {
               <h1 className="text-3xl font-black tracking-tight bg-gradient-to-br from-white via-gray-200 to-gray-500 bg-clip-text text-transparent mb-1">
                 Gym Tracker
               </h1>
-              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 12.3</div>
+              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 12.4</div>
             </div>
             <div className="flex gap-2">
               <button 
@@ -817,35 +880,112 @@ export default function App() {
              <div className="flex items-center justify-between mb-4">
                  <h3 className="text-lg font-bold text-gray-300">Tus Rutinas</h3>
                  <div className="flex gap-2">
-                     <button 
-                       onClick={() => setIsReorderingRoutines(!isReorderingRoutines)}
-                       className={`p-2 rounded-xl transition-colors cursor-pointer ${isReorderingRoutines ? 'bg-emerald-400/20 text-emerald-400' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}
-                       title={isReorderingRoutines ? "Guardar Orden" : "Ordenar Rutinas"}
-                     >
-                       {isReorderingRoutines ? <Lock className="w-5 h-5" /> : <ArrowUpDown className="w-5 h-5" />}
-                     </button>
+                     {activeRoutinesList.length > 0 && (
+                       <button
+                         onClick={() => {
+                           const next = !isSelectingToArchive;
+                           setIsSelectingToArchive(next);
+                           setSelectedForArchive([]);
+                           if (next) setIsReorderingRoutines(false);
+                         }}
+                         className={`p-2 rounded-xl transition-colors cursor-pointer ${isSelectingToArchive ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}
+                         title={isSelectingToArchive ? "Cancelar selección" : "Archivar rutinas"}
+                       >
+                         <Archive className="w-5 h-5" />
+                       </button>
+                     )}
+                     {activeRoutinesList.length > 1 && (
+                       <button 
+                         onClick={() => {
+                           const next = !isReorderingRoutines;
+                           setIsReorderingRoutines(next);
+                           if (next) {
+                             setIsSelectingToArchive(false);
+                             setSelectedForArchive([]);
+                           }
+                         }}
+                         className={`p-2 rounded-xl transition-colors cursor-pointer ${isReorderingRoutines ? 'bg-emerald-400/20 text-emerald-400' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}
+                         title={isReorderingRoutines ? "Guardar Orden" : "Ordenar Rutinas"}
+                       >
+                         {isReorderingRoutines ? <Lock className="w-5 h-5" /> : <ArrowUpDown className="w-5 h-5" />}
+                       </button>
+                     )}
                      <button 
                        onClick={createNewRoutineFromHome}
                        className="text-emerald-400 bg-emerald-400/10 hover:bg-emerald-400/20 p-2 rounded-xl transition-colors cursor-pointer"
+                       title="Nueva Rutina"
                      >
                        <Plus className="w-5 h-5" />
                      </button>
                  </div>
              </div>
 
+             {isSelectingToArchive && activeRoutinesList.length > 0 && (
+               <div className="bg-amber-500/10 border border-amber-400/30 rounded-2xl p-4 space-y-3">
+                 <div className="flex items-center justify-between gap-2">
+                   <div>
+                     <div className="text-sm font-bold text-amber-300">
+                       Seleccioná las rutinas a archivar
+                     </div>
+                     <div className="text-xs text-gray-400">
+                       {selectedForArchive.length === 0
+                         ? 'Tocá una o varias tarjetas para elegirlas'
+                         : `${selectedForArchive.length} ${selectedForArchive.length === 1 ? 'rutina seleccionada' : 'rutinas seleccionadas'}`}
+                     </div>
+                   </div>
+                   <button
+                     onClick={() => {
+                       if (selectedForArchive.length === activeRoutinesList.length) {
+                         setSelectedForArchive([]);
+                       } else {
+                         setSelectedForArchive(activeRoutinesList.map(r => r.id));
+                       }
+                     }}
+                     className="text-xs font-semibold text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 px-3 py-1.5 rounded-lg border border-amber-400/20 transition-colors cursor-pointer whitespace-nowrap"
+                   >
+                     {selectedForArchive.length === activeRoutinesList.length ? 'Ninguna' : 'Todas'}
+                   </button>
+                 </div>
+                 <div className="flex gap-2">
+                   <button
+                     onClick={() => {
+                       setIsSelectingToArchive(false);
+                       setSelectedForArchive([]);
+                     }}
+                     className="px-4 py-2.5 bg-black/40 text-gray-300 border border-white/10 rounded-xl text-sm font-semibold hover:bg-white/10 transition-colors cursor-pointer"
+                   >
+                     Cancelar
+                   </button>
+                   <button
+                     disabled={selectedForArchive.length === 0}
+                     onClick={() => {
+                       const count = selectedForArchive.length;
+                       if (window.confirm(`¿Archivar ${count} ${count === 1 ? 'rutina' : 'rutinas'}? Dejarán de verse en la pantalla principal, pero conservarás todo tu historial y podrás restaurarlas cuando quieras.`)) {
+                         archiveRoutines(selectedForArchive);
+                       }
+                     }}
+                     className="flex-1 py-2.5 bg-amber-400 text-black font-bold text-sm rounded-xl flex items-center justify-center gap-2 hover:bg-amber-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                   >
+                     <Archive className="w-4 h-4" /> Archivar ({selectedForArchive.length})
+                   </button>
+                 </div>
+               </div>
+             )}
+
              {isReorderingRoutines ? (
                  <Reorder.Group 
                     axis="y" 
-                    values={Object.values(routineConfig) as Routine[]} 
-                    onReorder={(newRoutines) => {
+                    values={activeRoutinesList} 
+                    onReorder={(newActiveRoutines) => {
                         const newConfig: RoutineConfig = {};
-                        newRoutines.forEach(r => newConfig[r.id] = r);
+                        newActiveRoutines.forEach(r => { newConfig[r.id] = r; });
+                        archivedRoutinesList.forEach(r => { newConfig[r.id] = r; });
                         setRoutineConfig(newConfig);
                         saveRoutineConfig(newConfig);
                     }} 
                     className="space-y-4"
                  >
-                     {(Object.values(routineConfig) as Routine[]).map((routine) => (
+                     {activeRoutinesList.map((routine) => (
                          <SortableRoutineItem 
                              key={routine.id} 
                              routine={routine} 
@@ -857,9 +997,48 @@ export default function App() {
                          />
                      ))}
                  </Reorder.Group>
+             ) : isSelectingToArchive ? (
+                 <div className="space-y-3">
+                     {activeRoutinesList.map((routine: Routine) => {
+                        const isSelected = selectedForArchive.includes(routine.id);
+                        return (
+                          <button
+                            key={routine.id}
+                            type="button"
+                            onClick={() => toggleSelectForArchive(routine.id)}
+                            className={`w-full text-left rounded-3xl p-5 flex items-center gap-4 border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-500/10 border-amber-400/60'
+                                : 'bg-slate-900 border-white/5 hover:border-white/15'
+                            }`}
+                          >
+                            <div
+                              className={`w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                isSelected
+                                  ? 'bg-amber-400 border-amber-400 text-black'
+                                  : 'border-white/25 bg-black/40 text-transparent'
+                              }`}
+                            >
+                              <Check className="w-4 h-4 stroke-[3]" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <h4 className={`text-lg font-bold transition-colors mb-0.5 ${isSelected ? 'text-amber-200' : 'text-white'}`}>
+                                {routine.title}
+                              </h4>
+                              <div className="text-sm text-gray-500 tabular-nums">
+                                {routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios
+                                {routine.supersets && Object.keys(routine.supersets).length > 0 && (
+                                  <span> · {Object.keys(routine.supersets).length} {Object.keys(routine.supersets).length === 1 ? 'superserie' : 'superseries'}</span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                     })}
+                 </div>
              ) : (
                  <div className="space-y-4">
-                     {(Object.values(routineConfig) as Routine[]).map((routine: Routine) => (
+                     {activeRoutinesList.map((routine: Routine) => (
                         <div key={routine.id} className="bg-slate-900 border border-white/5 rounded-3xl p-5 flex flex-col gap-4 hover:border-white/10 transition-colors group">
                            <div className="flex justify-between items-start">
                               <div>
@@ -903,20 +1082,92 @@ export default function App() {
                  </div>
              )}
              
-             {Object.keys(routineConfig).length === 0 && (
+             {activeRoutinesList.length === 0 && (
                  <div className="text-center py-12 px-4 bg-slate-900/50 border border-dashed border-white/10 rounded-3xl">
                      <div className="w-16 h-16 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-4">
-                         <PenLine className="w-8 h-8 text-gray-500" />
+                         {archivedRoutinesList.length > 0 ? (
+                           <Archive className="w-8 h-8 text-amber-400/70" />
+                         ) : (
+                           <PenLine className="w-8 h-8 text-gray-500" />
+                         )}
                      </div>
-                     <h3 className="text-lg font-bold text-gray-300 mb-2">No tienes rutinas</h3>
-                     <p className="text-sm text-gray-500 mb-6">Crea tu primera plantilla de ejercicios para empezar a registrar.</p>
+                     <h3 className="text-lg font-bold text-gray-300 mb-2">
+                       {archivedRoutinesList.length > 0 ? 'No tenés rutinas activas' : 'No tenés rutinas'}
+                     </h3>
+                     <p className="text-sm text-gray-500 mb-6">
+                       {archivedRoutinesList.length > 0
+                         ? 'Todas tus rutinas están archivadas abajo. Podés restaurar alguna o crear una nueva.'
+                         : 'Creá tu primera plantilla de ejercicios para empezar a registrar.'}
+                     </p>
                      <button 
                          onClick={createNewRoutineFromHome}
                          className="px-6 py-3 bg-emerald-400 text-black font-bold rounded-xl shadow-lg hover:bg-emerald-300 transition-colors"
                      >
-                         Crear Primera Rutina
+                         {archivedRoutinesList.length > 0 ? 'Crear Nueva Rutina' : 'Crear Primera Rutina'}
                      </button>
                  </div>
+             )}
+
+             {archivedRoutinesList.length > 0 && (
+               <div className="pt-4">
+                 <button
+                   type="button"
+                   onClick={() => setIsArchivedOpen(!isArchivedOpen)}
+                   className="w-full bg-slate-900/60 border border-white/10 hover:border-white/20 rounded-2xl px-4 py-3.5 flex items-center justify-between transition-colors cursor-pointer"
+                 >
+                   <div className="flex items-center gap-2.5 text-sm font-semibold text-gray-300">
+                     <Archive className="w-4 h-4 text-amber-400/80" />
+                     <span>Rutinas archivadas</span>
+                     <span className="text-xs font-bold text-amber-300/90 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-md tabular-nums">
+                       {archivedRoutinesList.length}
+                     </span>
+                   </div>
+                   {isArchivedOpen ? (
+                     <ChevronUp className="w-4 h-4 text-gray-400" />
+                   ) : (
+                     <ChevronDown className="w-4 h-4 text-gray-400" />
+                   )}
+                 </button>
+
+                 {isArchivedOpen && (
+                   <div className="mt-3 space-y-3">
+                     {archivedRoutinesList.map((routine: Routine) => (
+                       <div
+                         key={routine.id}
+                         className="bg-slate-900/50 border border-white/5 rounded-2xl p-4 flex flex-col gap-3"
+                       >
+                         <div>
+                           <h4 className="text-base font-bold text-gray-200 mb-0.5">{routine.title}</h4>
+                           <div className="text-xs text-gray-500 tabular-nums">
+                             {routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios
+                             {routine.supersets && Object.keys(routine.supersets).length > 0 && (
+                               <span> · {Object.keys(routine.supersets).length} {Object.keys(routine.supersets).length === 1 ? 'superserie' : 'superseries'}</span>
+                             )}
+                           </div>
+                         </div>
+
+                         <div className="flex gap-2">
+                           <button
+                             type="button"
+                             onClick={() => unarchiveRoutine(routine.id)}
+                             className="flex-1 py-2.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                           >
+                             <ArchiveRestore className="w-4 h-4" /> Restaurar
+                           </button>
+                           <button
+                             type="button"
+                             onClick={() => openHistoryModal(routine)}
+                             className="px-4 py-2.5 bg-black/40 text-gray-300 border border-white/10 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-white/10 transition-colors cursor-pointer"
+                             title="Ver historial de esta rutina"
+                           >
+                             <History className="w-4 h-4" /> Historial
+                           </button>
+                         </div>
+                       </div>
+                     ))}
+                   </div>
+                 )}
+               </div>
              )}
           </div>
 
@@ -1003,6 +1254,11 @@ export default function App() {
                   setCurrentView('home');
                   setEditingRoutineId(null);
               }}
+              onArchive={() => {
+                  archiveRoutines([editingRoutineId]);
+                  setCurrentView('home');
+                  setEditingRoutineId(null);
+              }}
               onDelete={() => {
                  const newConf = {...routineConfig};
                  delete newConf[editingRoutineId];
@@ -1067,19 +1323,25 @@ export default function App() {
         {Object.keys(routineConfig).length > 0 && !activeRoutineId ? (
             <div className="text-center py-10">
               <h2 className="text-xl font-bold mb-6 text-emerald-400">¿Qué rutina vas a hacer este día?</h2>
-              <div className="space-y-4 px-4">
-                {(Object.values(routineConfig) as Routine[]).map((routine: Routine) => (
-                  <div key={routine.id} className="flex gap-2">
-                    <button 
-                      onClick={() => selectRoutineForDay(routine.id)}
-                      className="flex-grow py-4 px-5 bg-black/40 border border-white/10 rounded-2xl flex items-center justify-between hover:bg-white/5 hover:border-emerald-400/50 transition-colors"
-                     >
-                      <div className="text-lg font-semibold text-gray-200">{routine.title}</div>
-                      <div className="text-sm text-gray-500">{routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios</div>
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {activeRoutinesList.length > 0 ? (
+                <div className="space-y-4 px-4">
+                  {activeRoutinesList.map((routine: Routine) => (
+                    <div key={routine.id} className="flex gap-2">
+                      <button 
+                        onClick={() => selectRoutineForDay(routine.id)}
+                        className="flex-grow py-4 px-5 bg-black/40 border border-white/10 rounded-2xl flex items-center justify-between hover:bg-white/5 hover:border-emerald-400/50 transition-colors"
+                       >
+                        <div className="text-lg font-semibold text-gray-200">{routine.title}</div>
+                        <div className="text-sm text-gray-500">{routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios</div>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-400 px-6">
+                  Todas tus rutinas están archivadas. Volvé al Menú para restaurar alguna o crear una nueva.
+                </p>
+              )}
             </div>
       ) : (
         <>
@@ -1360,12 +1622,61 @@ export default function App() {
               <div className="pt-6 mt-4 border-t border-white/10">
                 <h3 className="text-lg font-bold mb-2">Plantillas de Rutinas</h3>
                 <p className="text-sm text-gray-400 mb-4">
-                  Descargá un listado limpio con los ejercicios de tus rutinas.
+                  Descargá un listado limpio con los ejercicios de tus rutinas activas.
                 </p>
                 <div className="flex gap-2 mb-4">
-                  <button onClick={() => { exportRoutinesPDF(routineConfig, 'share'); closeExportModal(); }} className="flex-1 py-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl hover:bg-emerald-500/30 transition font-semibold">Compartir</button>
-                  <button onClick={() => { exportRoutinesPDF(routineConfig, 'download'); closeExportModal(); }} className="flex-1 py-3 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/30 transition font-semibold">Descargar</button>
+                  <button onClick={() => { exportRoutinesPDF(routineConfig, 'share', 'active'); closeExportModal(); }} className="flex-1 py-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl hover:bg-emerald-500/30 transition font-semibold">Compartir</button>
+                  <button onClick={() => { exportRoutinesPDF(routineConfig, 'download', 'active'); closeExportModal(); }} className="flex-1 py-3 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/30 transition font-semibold">Descargar</button>
                 </div>
+              </div>
+
+              <div className="pt-6 mt-4 border-t border-white/10">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-lg font-bold text-amber-300 flex items-center gap-2">
+                    <Archive className="w-4 h-4" /> Rutinas Archivadas
+                  </h3>
+                  <span className="text-xs font-semibold text-amber-300/80 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-md tabular-nums">
+                    {archivedRoutinesList.length}
+                  </span>
+                </div>
+                {archivedRoutinesList.length === 0 ? (
+                  <p className="text-sm text-gray-500 mb-2">
+                    No tenés rutinas archivadas en este momento.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm text-gray-400">
+                      Exportá por separado las plantillas archivadas y sus registros (según el rango elegido arriba).
+                    </p>
+                    <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-white text-sm">Plantillas Archivadas (PDF)</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => executeArchivedExport('templates_pdf', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>
+                        <button onClick={() => executeArchivedExport('templates_pdf', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                      </div>
+                    </div>
+                    <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-white text-sm">Registros Archivadas (PDF)</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => executeArchivedExport('logs_pdf', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>
+                        <button onClick={() => executeArchivedExport('logs_pdf', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                      </div>
+                    </div>
+                    <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-white text-sm">Registros Archivadas (CSV)</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => executeArchivedExport('logs_csv', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>
+                        <button onClick={() => executeArchivedExport('logs_csv', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="pt-6 mt-4 border-t border-white/10">

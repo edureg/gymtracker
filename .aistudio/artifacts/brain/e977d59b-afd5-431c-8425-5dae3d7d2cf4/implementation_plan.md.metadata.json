@@ -1,6 +1,6 @@
 {
-  "summary": "Plan de implementación para Gym Tracker Versión 12.3: Precalentamiento configurable por ejercicio dentro de cada rutina o superserie (cantidad de series + nota guía libre), registro independiente de series de precalentamiento (P1, P2...) con reps, peso, tilde e historial anterior, bloque previo antes de Ronda 1 en Superseries, y soporte completo en PDF de plantillas, PDF diario, CSV retrocompatible y backup JSON v12.3.",
-  "updatedAt": "2026-12-10T15:46:53.191794744Z",
-  "requestFeedback": true,
-  "userFacing": true
+  "summary":  "Plan de implementación para Gym Tracker Versión 12.4: archivado y restauración no destructiva de rutinas (individual y en lote), sección colapsable de archivadas con acceso al historial, preservación total del maestro de ejercicios y reportes dedicados para rutinas archivadas y sus registros.",
+  "updatedAt":  "2026-12-10T16:18:49.408259080Z",
+  "requestFeedback":  true,
+  "userFacing":  true
 }

@@ -31,6 +31,7 @@ export type Routine = {
   title: string;
   exercises: Exercise[];
   supersets?: Record<string, SupersetGroup>;
+  archived?: boolean;
 };
 
 export type RoutineConfig = Record<string, Routine>;

@@ -11,7 +11,8 @@ import {
   ArrowDown,
   X,
   Pencil,
-  Check
+  Check,
+  Archive
 } from 'lucide-react';
 import { Routine, Exercise, SupersetGroup } from '../types';
 import { RoutineBlock, groupExercisesIntoBlocks, normalizeDropSets } from '../utils/routineBlocks';
@@ -24,6 +25,7 @@ interface Props {
   onUpdate: (r: Routine) => void;
   onRenameExercise: (exId: string, newName: string) => string | null;
   onClose: () => void;
+  onArchive: () => void;
   onDelete: () => void;
 }
 
@@ -605,7 +607,7 @@ const SortableSupersetItem: React.FC<SortableSupersetProps> = ({
   );
 };
 
-export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRenameExercise, onClose, onDelete }: Props) {
+export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRenameExercise, onClose, onArchive, onDelete }: Props) {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [targetSupersetForAdd, setTargetSupersetForAdd] = useState<SupersetGroup | null>(null);
   const [isAddSupersetModalOpen, setIsAddSupersetModalOpen] = useState(false);
@@ -877,6 +879,12 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRen
     setIsAddSupersetModalOpen(false);
   };
 
+  const handleArchive = () => {
+    if (window.confirm(`¿Archivar "${title || routine.title}"? Dejará de mostrarse en la pantalla principal, pero conservarás todo su historial y podrás restaurarla cuando quieras.`)) {
+      onArchive();
+    }
+  };
+
   const handleDelete = () => {
     if (window.confirm('¿Estás seguro de eliminar esta rutina por completo? No podrás recuperarla.')) {
       onDelete();
@@ -900,9 +908,22 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRen
         <div className="text-sm font-semibold text-gray-500 uppercase tracking-widest">
           Editor de Plantilla
         </div>
-        <button onClick={handleDelete} className="p-2.5 text-red-400 hover:bg-red-400/10 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center">
-          <Trash2 className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={handleArchive}
+            title="Archivar rutina"
+            className="p-2.5 text-amber-400 hover:bg-amber-400/10 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
+          >
+            <Archive className="w-5 h-5" />
+          </button>
+          <button
+            onClick={handleDelete}
+            title="Eliminar rutina permanentemente"
+            className="p-2.5 text-red-400 hover:bg-red-400/10 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
+          >
+            <Trash2 className="w-5 h-5" />
+          </button>
+        </div>
       </header>
 
       <div className="mb-6 relative">
