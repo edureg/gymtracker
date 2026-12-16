@@ -1,6 +1,6 @@
 {
-  "summary":  "Plan de implementación para Gym Tracker Versión 13.0: incorporación de Sets/Grupos de rutinas con autodetección retrocompatible (Set A, B, C, D, X), filtrado y agrupación en pantalla principal, archivado y restauración por Set, y exportación selectiva (uno, varios Sets o Todos) en Plantillas PDF y reportes PDF/CSV tanto de rutinas activas como archivadas.",
-  "updatedAt":  "2026-12-16T16:05:28.779240818Z",
+  "summary":  "Plan de implementación para Gym Tracker Versión 13.1: corrección del menú nativo Compartir en CSV (manteniendo JSON sin cambios), incorporación de exportación en Texto estructurado (.txt) compatible con Google Drive y NotebookLM en todas las secciones más un archivo Todo en Uno, conservando todas las exportaciones PDF actuales.",
+  "updatedAt":  "2026-12-16T16:39:47.675594459Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

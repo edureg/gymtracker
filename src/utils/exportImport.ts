@@ -14,22 +14,47 @@ import { DEFAULT_ROUTINE } from '../constants';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-async function processFile(fileName: string, blob: Blob, action: 'share' | 'download') {
+interface ProcessFileOptions {
+    allowPlainTextShareFallback?: boolean;
+}
+
+async function processFile(
+    fileName: string,
+    blob: Blob,
+    action: 'share' | 'download',
+    options?: ProcessFileOptions
+) {
     if (action === 'share') {
         try {
-            if (navigator.canShare) {
-                const file = new File([blob], fileName, { type: blob.type });
-                if (navigator.canShare({ files: [file] })) {
-                    await navigator.share({
-                        title: fileName,
-                        files: [file]
-                    });
-                    return;
+            if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+                const candidates: File[] = [
+                    new File([blob], fileName, { type: blob.type })
+                ];
+
+                if (options?.allowPlainTextShareFallback) {
+                    const cleanMime = blob.type.split(';')[0].trim();
+                    if (cleanMime && cleanMime !== blob.type) {
+                        candidates.push(new File([blob], fileName, { type: cleanMime }));
+                    }
+                    candidates.push(new File([blob], fileName, { type: 'text/plain' }));
+                    if (!fileName.toLowerCase().endsWith('.txt')) {
+                        candidates.push(new File([blob], `${fileName}.txt`, { type: 'text/plain' }));
+                    }
+                }
+
+                for (const candidate of candidates) {
+                    if (navigator.canShare({ files: [candidate] })) {
+                        await navigator.share({
+                            title: fileName,
+                            files: [candidate]
+                        });
+                        return;
+                    }
                 }
             }
         } catch (error: any) {
             console.log('Share failed or was cancelled:', error);
-            if (error.name === 'AbortError') return; // User explicitly cancelled
+            if (error?.name === 'AbortError') return; // User explicitly cancelled
         }
     }
     
@@ -743,11 +768,11 @@ export function exportCSV(
 
     const todayIso = new Date().toISOString().split('T')[0];
     const slug = groupLabels.length > 0 ? formatGroupsSlug(groupLabels) : '';
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob([csvContent], { type: 'text/csv' });
     const fileName = onlyArchived
         ? (slug ? `gym_archivadas_${slug}_${todayIso}.csv` : `gym_archivadas_registros_${todayIso}.csv`)
         : (slug ? `gym_export_${slug}_${todayIso}.csv` : `gym_export_${todayIso}.csv`);
-    processFile(fileName, blob, action);
+    processFile(fileName, blob, action, { allowPlainTextShareFallback: true });
 }
 
 export function exportArchivedCSV(
@@ -762,7 +787,7 @@ export function exportArchivedCSV(
 
 export function exportJSON(currentRoutine: RoutineConfig, startStr?: string, endStr?: string, action: 'share' | 'download' = 'share') {
     const dataToExport: any = {
-        version: "v13.0",
+        version: "v13.1",
         routine: currentRoutine,
         master_exercises: getMasterExercises(),
         logs: {}
@@ -1070,3 +1095,495 @@ export function exportMasterDict(currentRoutine: RoutineConfig, action: 'share' 
     const blob = doc.output('blob');
     processFile(fileName, blob, action);
 }
+
+function formatDateRangeLabel(startStr?: string, endStr?: string): string {
+    if (startStr && endStr) return `Desde ${startStr} hasta ${endStr}`;
+    if (startStr) return `Desde ${startStr} hasta hoy`;
+    if (endStr) return `Hasta ${endStr}`;
+    return 'Todos los registros';
+}
+
+function buildRoutinesTextSection(
+    currentRoutine: RoutineConfig,
+    scope: 'active' | 'archived' = 'active',
+    selectedGroupKeys?: string[]
+): { lines: string[]; groupLabels: string[]; routinesCount: number } {
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const routinesToExport = Object.values(currentRoutine).filter(r => {
+        const matchesScope = scope === 'archived' ? Boolean(r.archived) : !r.archived;
+        if (!matchesScope) return false;
+        if (hasGroupFilter && selectedGroupKeys) {
+            return selectedGroupKeys.includes(resolveRoutineGroup(r).key);
+        }
+        return true;
+    });
+
+    if (routinesToExport.length === 0) {
+        return { lines: [], groupLabels: [], routinesCount: 0 };
+    }
+
+    const sections = groupRoutinesBySet(routinesToExport);
+    const groupLabels = sections.map(s => s.label);
+    const lines: string[] = [];
+
+    sections.forEach(section => {
+        lines.push(`## ${section.label.toUpperCase()} (${section.routines.length} ${section.routines.length === 1 ? 'rutina' : 'rutinas'})`);
+        lines.push('');
+
+        section.routines.forEach(routine => {
+            lines.push(`### ${routine.title}`);
+            const activeExs = (routine.exercises || []).filter(ex => ex.isActive !== false);
+            const blocks = groupExercisesIntoBlocks(activeExs, routine.supersets);
+
+            if (blocks.length === 0) {
+                lines.push('- Sin ejercicios activos.');
+                lines.push('');
+                return;
+            }
+
+            blocks.forEach(block => {
+                if (block.type === 'superset') {
+                    const { superset, exercises } = block;
+                    const effectiveRounds = exercises.length > 0
+                        ? Math.max(...exercises.map(e => Math.max(1, e.sets || 1)))
+                        : Math.max(1, superset.rounds || 1);
+                    const roundsLabel = `Hasta ${effectiveRounds} ${effectiveRounds === 1 ? 'ronda' : 'rondas'}`;
+                    const notesSuffix = superset.notes?.trim() ? ` | ${superset.notes.trim()}` : '';
+                    lines.push(`#### ${superset.name || 'Superserie'} — ${roundsLabel}${notesSuffix}`);
+
+                    exercises.forEach(ex => {
+                        const exDrops = normalizeDropSets(ex.dropSets, Math.max(1, ex.sets || 1));
+                        const details: string[] = [`Rondas/Series: ${ex.sets}`];
+                        if (exDrops.length > 0) details.push(`Drop Set: ${exDrops.map(n => `R${n}`).join(', ')}`);
+                        const target = formatTargetSummary(ex);
+                        if (target) details.push(`Objetivo Próx. Vez: ${target}`);
+                        lines.push(`- ${ex.name} (${details.join(' | ')})`);
+
+                        if ((ex.warmupSets && ex.warmupSets > 0) || ex.warmupNotes?.trim()) {
+                            const wPrefix = ex.warmupSets && ex.warmupSets > 0
+                                ? `Precalentamiento (${ex.warmupSets} ${ex.warmupSets === 1 ? 'serie' : 'series'})`
+                                : 'Precalentamiento';
+                            const wText = ex.warmupNotes?.trim() ? `${wPrefix}: ${ex.warmupNotes.trim()}` : wPrefix;
+                            lines.push(`  - ${wText}`);
+                        }
+                        if (ex.notes?.trim()) {
+                            lines.push(`  - Notas: ${ex.notes.trim()}`);
+                        }
+                    });
+                } else {
+                    const ex = block.exercise;
+                    const exDrops = normalizeDropSets(ex.dropSets, Math.max(1, ex.sets || 1));
+                    const details: string[] = [`Series: ${ex.sets}`];
+                    if (exDrops.length > 0) details.push(`Drop Set: ${exDrops.map(n => `S${n}`).join(', ')}`);
+                    const target = formatTargetSummary(ex);
+                    if (target) details.push(`Objetivo Próx. Vez: ${target}`);
+                    lines.push(`- ${ex.name} (${details.join(' | ')})`);
+
+                    if ((ex.warmupSets && ex.warmupSets > 0) || ex.warmupNotes?.trim()) {
+                        const wPrefix = ex.warmupSets && ex.warmupSets > 0
+                            ? `Precalentamiento (${ex.warmupSets} ${ex.warmupSets === 1 ? 'serie' : 'series'})`
+                            : 'Precalentamiento';
+                        const wText = ex.warmupNotes?.trim() ? `${wPrefix}: ${ex.warmupNotes.trim()}` : wPrefix;
+                        lines.push(`  - ${wText}`);
+                    }
+                    if (ex.notes?.trim()) {
+                        lines.push(`  - Notas: ${ex.notes.trim()}`);
+                    }
+                }
+            });
+
+            lines.push('');
+        });
+    });
+
+    return { lines, groupLabels, routinesCount: routinesToExport.length };
+}
+
+function buildWorkoutLogsTextSection(
+    currentRoutine: RoutineConfig,
+    startStr?: string,
+    endStr?: string,
+    onlyArchived = false,
+    selectedGroupKeys?: string[]
+): { lines: string[]; groupLabels: string[]; daysCount: number; noMatchingRoutines: boolean } {
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const shouldFilterRoutines = onlyArchived || hasGroupFilter;
+    const matchedRoutines = shouldFilterRoutines
+        ? Object.values(currentRoutine).filter(r => {
+              const matchesArchive = onlyArchived ? Boolean(r.archived) : !r.archived;
+              if (!matchesArchive) return false;
+              if (hasGroupFilter && selectedGroupKeys) {
+                  return selectedGroupKeys.includes(resolveRoutineGroup(r).key);
+              }
+              return true;
+          })
+        : null;
+    const allowedRoutineIds = matchedRoutines ? new Set(matchedRoutines.map(r => r.id)) : null;
+
+    if (shouldFilterRoutines && allowedRoutineIds && allowedRoutineIds.size === 0) {
+        return { lines: [], groupLabels: [], daysCount: 0, noMatchingRoutines: true };
+    }
+
+    const groupLabels = matchedRoutines && hasGroupFilter
+        ? groupRoutinesBySet(matchedRoutines).map(s => s.label)
+        : [];
+
+    const keys = Object.keys(localStorage)
+        .filter(k => k.startsWith('gym_log_'))
+        .sort((a, b) => b.localeCompare(a));
+
+    const lines: string[] = [];
+    let daysCount = 0;
+
+    keys.forEach(key => {
+        const dateStr = key.replace('gym_log_', '');
+        if (startStr && dateStr < startStr) return;
+        if (endStr && dateStr > endStr) return;
+
+        const data = JSON.parse(localStorage.getItem(key) || '{}');
+        if (allowedRoutineIds && (!data.routineId || !allowedRoutineIds.has(data.routineId))) return;
+
+        const rawExKeys = Object.keys(data).filter(
+            k => !['_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate', 'routineId'].includes(k)
+        );
+        if (rawExKeys.length === 0 && !data._day_note_) return;
+
+        daysCount++;
+        const matchedRoutine = data.routineId ? currentRoutine[data.routineId] : undefined;
+        const routineName = matchedRoutine ? matchedRoutine.title : 'Libre';
+        const routineGroupLabel = matchedRoutine ? resolveRoutineGroup(matchedRoutine).label : '';
+
+        lines.push(`### Fecha: ${dateStr} — Rutina: ${routineName}${routineGroupLabel ? ` [${routineGroupLabel}]` : ''}`);
+
+        const metrics: string[] = [];
+        if (data.duration) metrics.push(`Duración: ${data.duration}`);
+        if (data.calories) metrics.push(`Calorías: ${data.calories} kcal`);
+        if (data.avgHeartRate || data.maxHeartRate) {
+            metrics.push(`Frecuencia cardíaca: ${data.avgHeartRate || '-'} prom / ${data.maxHeartRate || '-'} máx lpm`);
+        }
+        if (metrics.length > 0) {
+            lines.push(`- Resumen del día: ${metrics.join(' | ')}`);
+        }
+        if (data._day_note_) {
+            lines.push(`- Comentario del día: ${String(data._day_note_).trim()}`);
+        }
+
+        const exKeys = sortExKeysByRoutine(rawExKeys, data.routineId, currentRoutine);
+
+        exKeys.forEach(exId => {
+            const sets = data[exId];
+            if (!sets || typeof sets !== 'object') return;
+            const { exName, biserieName, targetSummary } = findExerciseContext(exId, data.routineId, currentRoutine);
+
+            const warmupsObj = sets.warmups && typeof sets.warmups === 'object' ? sets.warmups : null;
+            const warmupKeys = warmupsObj
+                ? Object.keys(warmupsObj)
+                    .filter(wKey => {
+                        const w = warmupsObj[wKey];
+                        return w && (w.reps || w.weight || w.time || w.done);
+                    })
+                    .sort((a, b) => Number(a) - Number(b))
+                : [];
+
+            const setKeys = Object.keys(sets)
+                .filter(
+                    k =>
+                        k !== 'note' &&
+                        k !== 'done' &&
+                        k !== 'warmups' &&
+                        sets[k] &&
+                        (sets[k].reps || sets[k].weight || sets[k].time || sets[k].done || hasRecordedDrops(sets[k].drops))
+                )
+                .sort((a, b) => Number(a) - Number(b));
+
+            if (warmupKeys.length === 0 && setKeys.length === 0 && !sets.note) return;
+
+            const prefix = biserieName ? `[${biserieName}] ` : '';
+            const targetSuffix = targetSummary ? ` | Objetivo: ${targetSummary}` : '';
+            lines.push(`#### ${prefix}${exName}${targetSuffix}`);
+
+            if (sets.note) {
+                lines.push(`- Nota: ${String(sets.note).trim()}`);
+            }
+
+            warmupKeys.forEach(wIdx => {
+                const w = warmupsObj[wIdx];
+                const parts: string[] = [];
+                if (w.reps) parts.push(`${w.reps} reps`);
+                if (w.weight) parts.push(`${w.weight} kg`);
+                if (w.time) parts.push(`${w.time} s`);
+                if (w.done) parts.push('Hecho: Sí');
+                lines.push(`- Precalentamiento P${wIdx}: ${parts.join(' | ') || 'Registrado'}`);
+            });
+
+            setKeys.forEach(setIdx => {
+                const s = sets[setIdx];
+                const parts: string[] = [];
+                if (s.reps) parts.push(`${s.reps} reps`);
+                if (s.weight) parts.push(`${s.weight} kg`);
+                if (s.time) parts.push(`${s.time} s`);
+                const dropChain = formatDropsChain(s.drops, ' -> ');
+                if (dropChain) parts.push(`Drop Set: ${dropChain}`);
+                if (s.done) parts.push('Hecho: Sí');
+                const label = biserieName ? `Ronda ${setIdx}` : `Serie ${setIdx}`;
+                lines.push(`- ${label}: ${parts.join(' | ') || 'Registrado'}`);
+            });
+        });
+
+        lines.push('');
+    });
+
+    return { lines, groupLabels, daysCount, noMatchingRoutines: false };
+}
+
+function buildMasterDictTextSection(currentRoutine: RoutineConfig): { lines: string[]; count: number } {
+    const master = getMasterExercises();
+    const sorted = Object.values(master).sort((a, b) => a.name.localeCompare(b.name));
+    const lines: string[] = [];
+
+    sorted.forEach(m => {
+        const usedIn = Object.values(currentRoutine)
+            .filter(r => r.exercises?.some(ex => ex.id === m.id && ex.isActive !== false))
+            .map(r => (r.archived ? `${r.title} (archivada)` : r.title))
+            .join(', ');
+
+        lines.push(`### ${m.name}`);
+        lines.push(`- Aclaraciones / Notas técnicas: ${m.notes?.trim() || 'Sin notas registradas.'}`);
+        lines.push(`- Presente en rutinas: ${usedIn || 'Ninguna'}`);
+        lines.push('');
+    });
+
+    return { lines, count: sorted.length };
+}
+
+export function exportRoutinesTXT(
+    currentRoutine: RoutineConfig,
+    action: 'share' | 'download' = 'share',
+    scope: 'active' | 'archived' = 'active',
+    selectedGroupKeys?: string[]
+) {
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const { lines, groupLabels, routinesCount } = buildRoutinesTextSection(currentRoutine, scope, selectedGroupKeys);
+
+    if (routinesCount === 0) {
+        alert(
+            hasGroupFilter
+                ? 'No hay rutinas en los Sets seleccionados para exportar.'
+                : scope === 'archived'
+                    ? 'No tenés rutinas archivadas para exportar.'
+                    : 'No tenés rutinas activas para exportar.'
+        );
+        return;
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
+    const title = scope === 'archived'
+        ? (hasGroupFilter ? `Plantillas de Rutinas Archivadas — ${groupLabels.join(', ')}` : 'Plantillas de Rutinas Archivadas')
+        : (hasGroupFilter ? `Plantillas de Rutinas Activas — ${groupLabels.join(', ')}` : 'Plantillas de Rutinas Activas');
+
+    const headerLines = [
+        `# ${title}`,
+        `Generado desde Gym Tracker (Versión 13.1) el ${todayIso}`,
+        `Sets incluidos: ${groupLabels.join(', ')}`,
+        `Total de rutinas: ${routinesCount}`,
+        '',
+        '---',
+        ''
+    ];
+
+    const txtContent = [...headerLines, ...lines].join('\n');
+    const slug = hasGroupFilter ? formatGroupsSlug(groupLabels) : '';
+    const fileName = scope === 'archived'
+        ? (slug ? `plantillas_archivadas_${slug}_${todayIso}.txt` : `plantillas_archivadas_${todayIso}.txt`)
+        : (slug ? `plantillas_${slug}_${todayIso}.txt` : `plantillas_rutinas_${todayIso}.txt`);
+    const blob = new Blob([txtContent], { type: 'text/plain' });
+    processFile(fileName, blob, action);
+}
+
+export function exportArchivedRoutinesTXT(
+    currentRoutine: RoutineConfig,
+    action: 'share' | 'download' = 'share',
+    selectedGroupKeys?: string[]
+) {
+    exportRoutinesTXT(currentRoutine, action, 'archived', selectedGroupKeys);
+}
+
+export function exportLogsTXT(
+    currentRoutine: RoutineConfig,
+    startStr?: string,
+    endStr?: string,
+    action: 'share' | 'download' = 'share',
+    onlyArchived = false,
+    selectedGroupKeys?: string[]
+) {
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const { lines, groupLabels, daysCount, noMatchingRoutines } = buildWorkoutLogsTextSection(
+        currentRoutine,
+        startStr,
+        endStr,
+        onlyArchived,
+        selectedGroupKeys
+    );
+
+    if (noMatchingRoutines) {
+        alert(
+            hasGroupFilter
+                ? 'No hay rutinas en los Sets seleccionados para exportar.'
+                : 'No tenés rutinas archivadas para exportar.'
+        );
+        return;
+    }
+
+    if (daysCount === 0) {
+        alert(
+            hasGroupFilter
+                ? 'No hay registros para los Sets seleccionados en este rango.'
+                : onlyArchived
+                    ? 'No hay registros de rutinas archivadas en este rango.'
+                    : 'No hay datos guardados para exportar en este rango.'
+        );
+        return;
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
+    const title = onlyArchived
+        ? (groupLabels.length > 0 ? `Registros de Rutinas Archivadas — ${groupLabels.join(', ')}` : 'Registros de Rutinas Archivadas')
+        : (groupLabels.length > 0 ? `Reporte de Entrenamientos — ${groupLabels.join(', ')}` : 'Reporte de Entrenamientos');
+
+    const headerLines = [
+        `# ${title}`,
+        `Generado desde Gym Tracker (Versión 13.1) el ${todayIso}`,
+        `Rango de fechas: ${formatDateRangeLabel(startStr, endStr)}`,
+        `Sets incluidos: ${groupLabels.length > 0 ? groupLabels.join(', ') : (onlyArchived ? 'Todas las archivadas' : 'Todos')}`,
+        `Días registrados en el reporte: ${daysCount}`,
+        '',
+        '---',
+        ''
+    ];
+
+    const txtContent = [...headerLines, ...lines].join('\n');
+    const slug = groupLabels.length > 0 ? formatGroupsSlug(groupLabels) : '';
+    const fileName = onlyArchived
+        ? (slug ? `gym_archivadas_${slug}_${todayIso}.txt` : `gym_archivadas_registros_${todayIso}.txt`)
+        : (slug ? `gym_export_${slug}_${todayIso}.txt` : `gym_export_${todayIso}.txt`);
+    const blob = new Blob([txtContent], { type: 'text/plain' });
+    processFile(fileName, blob, action);
+}
+
+export function exportArchivedLogsTXT(
+    currentRoutine: RoutineConfig,
+    startStr?: string,
+    endStr?: string,
+    action: 'share' | 'download' = 'share',
+    selectedGroupKeys?: string[]
+) {
+    exportLogsTXT(currentRoutine, startStr, endStr, action, true, selectedGroupKeys);
+}
+
+export function exportMasterDictTXT(
+    currentRoutine: RoutineConfig,
+    action: 'share' | 'download' = 'share'
+) {
+    const { lines, count } = buildMasterDictTextSection(currentRoutine);
+    if (count === 0) {
+        alert('No tenés ejercicios en el maestro para exportar.');
+        return;
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
+    const headerLines = [
+        '# Maestro de Ejercicios (Diccionario Técnico)',
+        `Generado desde Gym Tracker (Versión 13.1) el ${todayIso}`,
+        `Total de ejercicios: ${count}`,
+        '',
+        '---',
+        ''
+    ];
+
+    const txtContent = [...headerLines, ...lines].join('\n');
+    const fileName = `maestro_ejercicios_${todayIso}.txt`;
+    const blob = new Blob([txtContent], { type: 'text/plain' });
+    processFile(fileName, blob, action);
+}
+
+export function exportNotebookLMAllInOneTXT(
+    currentRoutine: RoutineConfig,
+    startStr?: string,
+    endStr?: string,
+    action: 'share' | 'download' = 'share',
+    selectedGroupKeys?: string[]
+) {
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const routinesSec = buildRoutinesTextSection(currentRoutine, 'active', selectedGroupKeys);
+    const logsSec = buildWorkoutLogsTextSection(currentRoutine, startStr, endStr, false, selectedGroupKeys);
+    const masterSec = buildMasterDictTextSection(currentRoutine);
+
+    if (routinesSec.routinesCount === 0 && logsSec.daysCount === 0 && masterSec.count === 0) {
+        alert('No hay datos disponibles para generar el archivo Todo en Uno.');
+        return;
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
+    const effectiveGroupLabels = routinesSec.groupLabels.length > 0
+        ? routinesSec.groupLabels
+        : logsSec.groupLabels;
+
+    const lines: string[] = [
+        '# Gym Tracker — Archivo Completo para Google Drive y NotebookLM',
+        `Generado el ${todayIso} (Versión 13.1)`,
+        `Rango de entrenamientos: ${formatDateRangeLabel(startStr, endStr)}`,
+        `Sets incluidos: ${hasGroupFilter && effectiveGroupLabels.length > 0 ? effectiveGroupLabels.join(', ') : 'Todos los Sets activos'}`,
+        `Contenido: ${routinesSec.routinesCount} rutinas activas | ${logsSec.daysCount} días de entrenamiento | ${masterSec.count} ejercicios en el maestro`,
+        '',
+        '============================================================',
+        '# 1. PLANTILLAS DE RUTINAS ACTIVAS',
+        '============================================================',
+        ''
+    ];
+
+    if (routinesSec.routinesCount > 0) {
+        lines.push(...routinesSec.lines);
+    } else {
+        lines.push('No hay rutinas activas para los Sets seleccionados.');
+        lines.push('');
+    }
+
+    lines.push(
+        '============================================================',
+        '# 2. HISTORIAL DE RENDIMIENTO DIARIO',
+        '============================================================',
+        ''
+    );
+
+    if (logsSec.daysCount > 0) {
+        lines.push(...logsSec.lines);
+    } else {
+        lines.push('No hay registros de entrenamiento en el rango y Sets seleccionados.');
+        lines.push('');
+    }
+
+    lines.push(
+        '============================================================',
+        '# 3. MAESTRO DE EJERCICIOS (NOTAS TÉCNICAS)',
+        '============================================================',
+        ''
+    );
+
+    if (masterSec.count > 0) {
+        lines.push(...masterSec.lines);
+    } else {
+        lines.push('No hay ejercicios cargados en el maestro.');
+        lines.push('');
+    }
+
+    const txtContent = lines.join('\n');
+    const slug = hasGroupFilter && effectiveGroupLabels.length > 0
+        ? formatGroupsSlug(effectiveGroupLabels)
+        : '';
+    const fileName = slug
+        ? `gym_notebooklm_${slug}_${todayIso}.txt`
+        : `gym_notebooklm_completo_${todayIso}.txt`;
+    const blob = new Blob([txtContent], { type: 'text/plain' });
+    processFile(fileName, blob, action);
+}
+

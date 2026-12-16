@@ -1,11 +1,27 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Reorder, useDragControls } from 'motion/react';
-import { ChevronLeft, BookOpen, GripVertical, ArrowUpDown, ChevronRight, ChevronDown, ChevronUp, PenLine, Plus, Unlock, Lock, Download, Upload, Timer as TimerIcon, History, X, Home, Calendar, CheckCircle, Settings, Archive, ArchiveRestore, Check, FolderOpen } from 'lucide-react';
+import { ChevronLeft, BookOpen, GripVertical, ArrowUpDown, ChevronRight, ChevronDown, ChevronUp, PenLine, Plus, Unlock, Lock, Download, Upload, Timer as TimerIcon, History, X, Home, Calendar, CheckCircle, Settings, Archive, ArchiveRestore, Check, FolderOpen, FileText } from 'lucide-react';
 import { RoutineConfig, DayLog, Exercise, Routine, SetData } from './types';
 import { loadRoutineConfig, saveRoutineConfig, getDayLog, saveDayLog, getLastDayMetrics, getMasterExercises, updateMasterExerciseNote, deleteMasterExercise } from './utils/storage';
 import MasterManagerModal from './components/MasterManagerModal';
 import { runDeepCleanDeduplication } from './utils/dedup';
-import { exportCSV, exportJSON, exportPDF, importFile, exportRoutinesPDF, exportMasterDict, exportArchivedRoutinesPDF, exportArchivedPDF, exportArchivedCSV } from './utils/exportImport';
+import {
+  exportCSV,
+  exportJSON,
+  exportPDF,
+  importFile,
+  exportRoutinesPDF,
+  exportMasterDict,
+  exportArchivedRoutinesPDF,
+  exportArchivedPDF,
+  exportArchivedCSV,
+  exportRoutinesTXT,
+  exportArchivedRoutinesTXT,
+  exportLogsTXT,
+  exportArchivedLogsTXT,
+  exportMasterDictTXT,
+  exportNotebookLMAllInOneTXT
+} from './utils/exportImport';
 import ExerciseCard from './components/ExerciseCard';
 import BiserieCard from './components/BiserieCard';
 import TimerPanel from './components/TimerPanel';
@@ -345,7 +361,10 @@ export default function App() {
     return { startStr, endStr };
   };
 
-  const executeExport = (type: 'csv' | 'json' | 'pdf' | 'all', action: 'share' | 'download' = 'share') => {
+  const executeExport = (
+    type: 'csv' | 'json' | 'pdf' | 'txt' | 'notebooklm' | 'all',
+    action: 'share' | 'download' = 'share'
+  ) => {
     const { startStr, endStr } = resolveExportRange();
     const activeGroupKeys = validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined;
 
@@ -358,12 +377,18 @@ export default function App() {
     if (type === 'pdf' || type === 'all') {
       exportPDF(routineConfig, startStr, endStr, action, false, activeGroupKeys);
     }
+    if (type === 'txt') {
+      exportLogsTXT(routineConfig, startStr, endStr, action, false, activeGroupKeys);
+    }
+    if (type === 'notebooklm') {
+      exportNotebookLMAllInOneTXT(routineConfig, startStr, endStr, action, activeGroupKeys);
+    }
 
     closeExportModal();
   };
 
   const executeArchivedExport = (
-    type: 'templates_pdf' | 'logs_pdf' | 'logs_csv',
+    type: 'templates_pdf' | 'templates_txt' | 'logs_pdf' | 'logs_txt' | 'logs_csv',
     action: 'share' | 'download' = 'share'
   ) => {
     const { startStr, endStr } = resolveExportRange();
@@ -372,8 +397,12 @@ export default function App() {
 
     if (type === 'templates_pdf') {
       exportArchivedRoutinesPDF(routineConfig, action, archivedGroupKeys);
+    } else if (type === 'templates_txt') {
+      exportArchivedRoutinesTXT(routineConfig, action, archivedGroupKeys);
     } else if (type === 'logs_pdf') {
       exportArchivedPDF(routineConfig, startStr, endStr, action, archivedGroupKeys);
+    } else if (type === 'logs_txt') {
+      exportArchivedLogsTXT(routineConfig, startStr, endStr, action, archivedGroupKeys);
     } else if (type === 'logs_csv') {
       exportArchivedCSV(routineConfig, startStr, endStr, action, archivedGroupKeys);
     }
@@ -880,7 +909,7 @@ export default function App() {
               <h1 className="text-3xl font-black tracking-tight bg-gradient-to-br from-white via-gray-200 to-gray-500 bg-clip-text text-transparent mb-1">
                 Gym Tracker
               </h1>
-              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 13.0</div>
+              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 13.1</div>
             </div>
             <div className="flex gap-2">
               <button 
@@ -1835,35 +1864,68 @@ export default function App() {
                   })}
                 </div>
                 <p className="text-[11px] text-gray-500">
-                  Aplica a Reporte PDF, CSV y Plantillas de Rutinas. El respaldo JSON siempre guarda todo completo.
+                  Aplica al Pack NotebookLM, Reportes, Plantillas y CSV. El respaldo JSON siempre guarda todo completo.
                 </p>
               </div>
             )}
 
             <div className="space-y-4">
-              <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
+              <div className="bg-cyan-500/10 border border-cyan-400/30 rounded-xl p-4 space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-white">Reporte PDF</span>
-                  <span className="text-xs text-gray-400 ml-auto">
-                    {validSelectedExportLabels.length > 0 ? validSelectedExportLabels.join(', ') : 'Ideal para leer'}
-                  </span>
+                  <FileText className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="font-bold text-white text-sm">NotebookLM / Drive (Todo en Uno .txt)</span>
                 </div>
-                <div className="flex gap-2">
-                  <button onClick={() => executeExport('pdf', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
-                  <button onClick={() => executeExport('pdf', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                <p className="text-xs text-gray-300 leading-relaxed">
+                  Un solo archivo limpio con Plantillas + Rendimiento + Maestro de Ejercicios
+                  {validSelectedExportLabels.length > 0 ? ` (${validSelectedExportLabels.join(', ')})` : ''}. Ideal para enviar directo a Google Drive y usar como fuente en NotebookLM.
+                </p>
+                <div className="flex gap-2 pt-0.5">
+                  <button onClick={() => executeExport('notebooklm', 'share')} className="flex-1 py-2 bg-cyan-400/20 text-cyan-200 border border-cyan-400/40 rounded-lg hover:bg-cyan-400/30 transition text-sm font-semibold">Compartir</button>
+                  <button onClick={() => executeExport('notebooklm', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
                 </div>
               </div>
 
               <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-white">Solo CSV</span>
+                  <span className="font-semibold text-white">Rendimiento Diario</span>
                   <span className="text-xs text-gray-400 ml-auto">
-                    {validSelectedExportLabels.length > 0 ? validSelectedExportLabels.join(', ') : 'Para Excel'}
+                    {validSelectedExportLabels.length > 0 ? validSelectedExportLabels.join(', ') : 'Entrenamientos'}
                   </span>
                 </div>
-                <div className="flex gap-2">
-                  <button onClick={() => executeExport('csv', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
-                  <button onClick={() => executeExport('csv', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+
+                <div className="space-y-2.5">
+                  <div className="bg-black/25 border border-white/5 rounded-lg p-2.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-gray-200">Reporte PDF</span>
+                      <span className="text-gray-400">Ideal para leer</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => executeExport('pdf', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
+                      <button onClick={() => executeExport('pdf', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                    </div>
+                  </div>
+
+                  <div className="bg-black/25 border border-cyan-500/15 rounded-lg p-2.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-cyan-200">Texto (.txt)</span>
+                      <span className="text-gray-400">Drive / NotebookLM</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => executeExport('txt', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
+                      <button onClick={() => executeExport('txt', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                    </div>
+                  </div>
+
+                  <div className="bg-black/25 border border-white/5 rounded-lg p-2.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-gray-200">Solo CSV</span>
+                      <span className="text-gray-400">Para Excel / Sheets</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => executeExport('csv', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
+                      <button onClick={() => executeExport('csv', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1887,40 +1949,85 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                <p className="text-sm text-gray-400 mb-4">
+                <p className="text-sm text-gray-400 mb-3">
                   {validSelectedExportLabels.length > 0
-                    ? `Descargá el PDF de plantillas únicamente para: ${validSelectedExportLabels.join(', ')}.`
-                    : 'Descargá un listado limpio con los ejercicios de todas tus rutinas activas.'}
+                    ? `Exportá las plantillas únicamente para: ${validSelectedExportLabels.join(', ')}.`
+                    : 'Exportá un listado limpio con los ejercicios de todas tus rutinas activas.'}
                 </p>
-                <div className="flex gap-2 mb-4">
-                  <button
-                    onClick={() => {
-                      exportRoutinesPDF(
-                        routineConfig,
-                        'share',
-                        'active',
-                        validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
-                      );
-                      closeExportModal();
-                    }}
-                    className="flex-1 py-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl hover:bg-emerald-500/30 transition font-semibold"
-                  >
-                    Compartir
-                  </button>
-                  <button
-                    onClick={() => {
-                      exportRoutinesPDF(
-                        routineConfig,
-                        'download',
-                        'active',
-                        validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
-                      );
-                      closeExportModal();
-                    }}
-                    className="flex-1 py-3 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/30 transition font-semibold"
-                  >
-                    Descargar
-                  </button>
+                <div className="space-y-2.5">
+                  <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-white">Plantillas (PDF)</span>
+                      <span className="text-gray-400">Formato visual</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => {
+                          exportRoutinesPDF(
+                            routineConfig,
+                            'share',
+                            'active',
+                            validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
+                          );
+                          closeExportModal();
+                        }}
+                        className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold"
+                      >
+                        Compartir
+                      </button>
+                      <button
+                        onClick={() => {
+                          exportRoutinesPDF(
+                            routineConfig,
+                            'download',
+                            'active',
+                            validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
+                          );
+                          closeExportModal();
+                        }}
+                        className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold"
+                      >
+                        Descargar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-white/5 border border-cyan-500/20 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-cyan-200">Plantillas (Texto .txt)</span>
+                      <span className="text-gray-400">Drive / NotebookLM</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => {
+                          exportRoutinesTXT(
+                            routineConfig,
+                            'share',
+                            'active',
+                            validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
+                          );
+                          closeExportModal();
+                        }}
+                        className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold"
+                      >
+                        Compartir
+                      </button>
+                      <button
+                        onClick={() => {
+                          exportRoutinesTXT(
+                            routineConfig,
+                            'download',
+                            'active',
+                            validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
+                          );
+                          closeExportModal();
+                        }}
+                        className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold"
+                      >
+                        Descargar
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2000,6 +2107,20 @@ export default function App() {
                         <button onClick={() => executeArchivedExport('templates_pdf', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
                       </div>
                     </div>
+
+                    <div className="bg-amber-500/5 border border-cyan-500/20 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-cyan-200 text-sm">Plantillas Archivadas (Texto .txt)</span>
+                        <span className="text-xs text-gray-400 ml-auto">
+                          {validSelectedArchivedExportLabels.length > 0 ? validSelectedArchivedExportLabels.join(', ') : 'Drive / NotebookLM'}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => executeArchivedExport('templates_txt', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>
+                        <button onClick={() => executeArchivedExport('templates_txt', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                      </div>
+                    </div>
+
                     <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-white text-sm">Registros Archivadas (PDF)</span>
@@ -2014,6 +2135,20 @@ export default function App() {
                         <button onClick={() => executeArchivedExport('logs_pdf', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
                       </div>
                     </div>
+
+                    <div className="bg-amber-500/5 border border-cyan-500/20 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-cyan-200 text-sm">Registros Archivadas (Texto .txt)</span>
+                        <span className="text-xs text-gray-400 ml-auto">
+                          {validSelectedArchivedExportLabels.length > 0 ? validSelectedArchivedExportLabels.join(', ') : 'Drive / NotebookLM'}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => executeArchivedExport('logs_txt', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>
+                        <button onClick={() => executeArchivedExport('logs_txt', 'download')} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                      </div>
+                    </div>
+
                     <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-white text-sm">Registros Archivadas (CSV)</span>
@@ -2034,12 +2169,31 @@ export default function App() {
 
               <div className="pt-6 mt-4 border-t border-white/10">
                 <h3 className="text-lg font-bold mb-2">Maestro de Ejercicios</h3>
-                <p className="text-sm text-gray-400 mb-4">
-                  Exportá el diccionario con todos tus ejercicios y sus aclaraciones técnicas en PDF.
+                <p className="text-sm text-gray-400 mb-3">
+                  Exportá el diccionario con todos tus ejercicios y sus aclaraciones técnicas.
                 </p>
-                <div className="flex gap-2 mb-4">
-                  <button onClick={() => { exportMasterDict(routineConfig, 'share'); closeExportModal(); }} className="flex-1 py-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl hover:bg-emerald-500/30 transition font-semibold">Compartir</button>
-                  <button onClick={() => { exportMasterDict(routineConfig, 'download'); closeExportModal(); }} className="flex-1 py-3 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/30 transition font-semibold">Descargar</button>
+                <div className="space-y-2.5 mb-2">
+                  <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-white">Maestro (PDF)</span>
+                      <span className="text-gray-400">Formato visual</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => { exportMasterDict(routineConfig, 'share'); closeExportModal(); }} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
+                      <button onClick={() => { exportMasterDict(routineConfig, 'download'); closeExportModal(); }} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                    </div>
+                  </div>
+
+                  <div className="bg-white/5 border border-cyan-500/20 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-cyan-200">Maestro (Texto .txt)</span>
+                      <span className="text-gray-400">Drive / NotebookLM</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => { exportMasterDictTXT(routineConfig, 'share'); closeExportModal(); }} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
+                      <button onClick={() => { exportMasterDictTXT(routineConfig, 'download'); closeExportModal(); }} className="flex-1 py-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg hover:bg-blue-500/30 transition text-sm font-semibold">Descargar</button>
+                    </div>
+                  </div>
                 </div>
               </div>
 

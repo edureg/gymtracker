@@ -1,29 +1,29 @@
-# Gym Tracker — Versión 13.0: Sets / Grupos de Rutinas y Exportación Selectiva
+# Gym Tracker — Versión 13.1: Compartir Nativo y Exportación Drive / NotebookLM (.txt)
 
-Este plan introduce **Sets / Grupos de rutinas** en toda la aplicación —manteniendo el 100 % de tus rutinas, historial y ejercicios existentes intactos— para agrupar automáticamente tus bloques actuales (`Set A`, `Set B`, `Set C`, `Set D`, `Set X`), filtrar y archivar por Set desde el inicio, y exportar tanto el listado completo como uno o varios Sets combinados en PDF y CSV.
+Corregimos el envío directo mediante el menú **Compartir** del celular para archivos CSV (que hoy caía en descarga) y sumamos un nuevo formato de **Texto estructurado (.txt)** pensado específicamente para subir a Google Drive y analizar en NotebookLM sin errores de lectura, manteniendo intactas todas las exportaciones en PDF y el respaldo JSON actual.
 
 ---
 
-## Revisión de Usuario y Decisiones Confirmadas
+## Revisión del Usuario y Decisiones Confirmadas
 
 > [!IMPORTANT]
-> Todas tus decisiones fueron confirmadas en la entrevista previa. Este cambio representa un salto estructural de organización y eleva la aplicación a **Versión 13.0** sin modificar ni perder ningún dato existente.
+> Todas las decisiones clave ya fueron confirmadas en tus respuestas anteriores. Si querés ajustar algún detalle antes de avanzar, avisame; si está todo ok, aprobá el plan y lo implementamos directo.
 
-- **Definición de Set sin migración manual (Confirmado)**: Cada rutina incorpora un campo opcional **Set / Grupo** editable desde *Editar Rutina*, acompañado de **detección automática retrocompatible** a partir del prefijo del título (`B1)`–`B4)` → `Set B`, `C1)`–`C3)` → `Set C`, `D1)`–`D2)` → `Set D`, `X)` → `Set X`, `A1)`–`A5)` → `Set A`). Apenas actualices a la v13.0, todas tus rutinas ya aparecen organizadas sin que tengas que editar una por una.
-- **Organización en la pantalla principal (Confirmado)**: Barra de filtro rápido por Set (`Todos`, `Set B`, `Set C`, `Set D`, `Set X`) en *Tus Rutinas* y agrupación visual con cabeceras claras por Set cuando se ven todas.
-- **Alcance completo de Sets (Confirmado)**:
-  1. **Plantillas de Rutinas (PDF)** — activas y archivadas.
-  2. **Reportes diarios (PDF y CSV)** — sesiones históricas filtradas por los Sets elegidos.
-  3. **Archivar y restaurar por Set** — selección instantánea de un Set completo en modo archivo y restauración en un toque de un Set archivado completo.
-- **Selección múltiple flexible al exportar (Confirmado)**: Podrás elegir **Todos**, **un solo Set** (ej. solo `Set B`) o **varios Sets combinados** (ej. `Set B` + `Set X`) con botones de selección múltiple.
+- **Formato nuevo para Drive / NotebookLM**: **Texto estructurado (`.txt`)** con encabezados y bloques claros (estilo Markdown), 100% compatible con el menú nativo **Compartir** de Android directo a Google Drive y lectura limpia en NotebookLM.
+- **Conservación total de PDF**: **No se elimina ni oculta ninguna opción PDF**. Todos los reportes, plantillas y maestro en PDF siguen funcionando exactamente igual.
+- **Alcance del nuevo formato `.txt`**: Disponible en **cada sección** (Rendimiento diario, Plantillas activas, Rutinas archivadas —plantillas y registros— y Maestro de ejercicios) **y además** un archivo unificado **"Todo en Uno"** optimizado para cargar como fuente única en NotebookLM.
+- **Respaldo JSON**: Se mantiene **sin cambios**, exactamente como funciona hoy.
+- **Versión**: Se incrementa a **Versión 13.1**.
 
 ---
 
-## 1. Visión General y Concepto Central
+## 1. Visión General y Concepto
 
-- **Qué resuelve**: Hoy tenés varios programas coexistiendo en la misma lista (`Set B` de 4 días, `Set C` de 3 días, `Set D` de 2 días, `Set X` de contingencia y `Set A` archivado). Al exportar plantillas o reportes, siempre salían todos mezclados en un PDF largo de 9 páginas. Con Sets nativos podés compartir o imprimir solo tu bloque vigente (por ejemplo, únicamente `Set B` o `Set B + Set X`) y navegar tu inicio mucho más rápido.
-- **Para quién**: Para tu uso diario en el gimnasio y para compartir o revisar planes específicos con tu entrenador o guardar un bloque terminado.
-- **Valor principal**: Organización inmediata de todo lo que ya tenés cargado, cero trabajo repetitivo y exportaciones quirúrgicas por bloque sin sacrificar el respaldo completo.
+- **Qué resuelve**:
+  1. Al tocar **Compartir** en exportaciones CSV (activas o archivadas), Android Chrome rechazaba el archivo por el parámetro `;charset=utf-8;` en su tipo MIME y terminaba descargándolo en vez de abrir la hoja nativa de compartir. Con esta corrección, **Compartir** abre el menú nativo del teléfono igual que en PDF.
+  2. Los archivos PDF con tablas extensas suelen partir filas entre páginas y generar problemas al ser procesados por NotebookLM. El nuevo formato **Texto estructurado (`.txt`)** entrega toda la información en texto limpio, jerárquico y sin cortes de página: se comparte directo a Google Drive, puede abrirse como Documento de Google y NotebookLM lo analiza con máxima precisión.
+- **Público y contexto de uso**: Uso móvil diario desde el celular (GitHub Pages / PWA), enviando archivos en un toque a Google Drive, WhatsApp o NotebookLM.
+- **Valor principal**: Flujo de 1 toque desde el modal de exportación hasta Google Drive y NotebookLM, con opción tanto de archivos individuales por sección como de un único pack integral (**Todo en Uno**).
 
 ---
 
@@ -31,95 +31,95 @@ Este plan introduce **Sets / Grupos de rutinas** en toda la aplicación —mante
 
 ### Flujos Principales
 
-1. **Pantalla Principal (*Tus Rutinas*) organizada por Sets**:
-   - Debajo del título *Tus Rutinas* aparece una fila horizontal desplazable de filtros: **Todos**, **Set B (4)**, **Set C (3)**, **Set D (2)**, **Set X (1)** (y *Sin Set* si hubiera rutinas sin prefijo ni grupo asignado).
-   - Con **Todos** activo, las rutinas se muestran agrupadas bajo encabezados sobrios por Set (`SET B · 4 rutinas`, `SET C · 3 rutinas`, etc.) manteniendo tus tarjetas actuales.
-   - Al tocar un Set puntual (ej. **Set B**), la pantalla muestra únicamente las rutinas de ese Set para entrenar sin distracciones.
-   - El modo **Reordenar (`↕`)** sigue funcionando de forma segura preservando siempre el resto de las rutinas activas y archivadas.
-2. **Archivar y Restaurar por Set**:
-   - Al activar el modo **Archivar** (ícono de archivo en *Tus Rutinas*), la barra superior incorpora accesos rápidos por Set (`Set B`, `Set C`, `Set D`, `Set X`): con un solo toque marcás o desmarcás todas las rutinas de ese Set juntas, pudiendo combinar Sets o ajustar tarjetas individuales antes de confirmar.
-   - En la sección colapsable **Rutinas archivadas (N)** al final del inicio, las rutinas archivadas también se agrupan por Set (ej. `Set A · 5 rutinas`) con un botón **Restaurar Set** en la cabecera del grupo además de los botones individuales *Restaurar* e *Historial*.
-3. **Asignar o cambiar el Set desde *Editar Rutina***:
-   - Justo debajo del título de la rutina se muestra un bloque compacto **Set / Grupo**: indica el Set actual (aclarando si fue detectado automáticamente por el título), ofrece botones rápidos con los Sets existentes para elegir en un toque, y permite escribir un nombre personalizado (ej. `Set E`, `Vacaciones`) o dejarlo explícitamente *Sin Set*.
-4. **Exportación selectiva por Set en *Configuración y Backups***:
-   - **Bloque General (Activas + Reportes diarios)**:
-     - Debajo del rango de fechas aparece el selector múltiple **Filtrar por Set**: `[Todos]` + los Sets activos (`Set B`, `Set C`, `Set D`, `Set X`).
-     - Podés dejar **Todos** o tildar uno o varios Sets combinados (por ejemplo `Set B` y `Set X`).
-     - Este filtro se aplica de inmediato a:
-       - **Plantillas de Rutinas (PDF)**: genera el PDF solo con los Sets elegidos, título acorde (ej. `Plantillas de Rutinas — Set B`) y nombre de archivo descriptivo (`plantillas_set_b_YYYY-MM-DD.pdf`). Cuando se exportan varios Sets juntos, se incluye un separador visual por Set en el PDF.
-       - **Reporte PDF diario** y **Solo CSV**: filtran únicamente los entrenamientos realizados con rutinas pertenecientes a los Sets elegidos dentro del rango de fechas.
-     - **Solo JSON (Respaldo completo)** permanece siempre completo (todas las rutinas activas y archivadas + maestro + historial) y sube su identificador a `v13.0` para que nunca pierdas datos al restaurar.
-   - **Bloque Independiente de *Rutinas Archivadas***:
-     - Incorpora su propio selector de Sets archivados (`Todos`, `Set A`, etc.) para exportar **Plantillas Archivadas (PDF)** y **Registros de Archivadas (PDF / CSV)** tanto completos como filtrados a un Set archivado puntual.
+1. **Compartir CSV sin descargar**:
+   - El usuario abre **Exportar / Restaurar**, elige rango de fechas y (opcionalmente) uno o varios Sets, y toca **Compartir** en CSV (activos o archivados).
+   - Se abre directamente el menú nativo del celular (Google Drive, WhatsApp, Gmail, etc.) exactamente igual que al compartir un PDF.
+   - El botón **Descargar** sigue guardando el `.csv` localmente en el dispositivo.
 
-### Identidad Visual y Tema
+2. **Exportar en Texto estructurado (`.txt`) por sección**:
+   - Cada bloque de exportación mantiene su fila **PDF** (`Compartir` | `Descargar`) y suma su fila **Texto Drive / NotebookLM (`.txt`)** (`Compartir` | `Descargar`), respetando siempre el rango de fechas y los Sets seleccionados:
+     - **Rendimiento Diario**: PDF · Texto (`.txt`) · CSV.
+     - **Plantillas de Rutinas (Activas)**: PDF · Texto (`.txt`).
+     - **Maestro de Ejercicios**: PDF · Texto (`.txt`).
+     - **Rutinas Archivadas** (sección ámbar separada): Plantillas Archivadas (PDF · Texto `.txt`) y Registros Archivados (PDF · Texto `.txt` · CSV).
 
-- **Continuidad estética**: Mantiene el tema oscuro `slate-900` con acento principal `emerald-400` para filtros activos y entrenamiento, `amber-400` para archivado y `sky-400` para precalentamiento.
-- **Legibilidad en celular**: Filtros táctiles cómodos con contador numérico tabular (`tabular-nums`) y sin saturar la pantalla con botones innecesarios cuando no existen múltiples Sets.
-- **Identidad de versión**: La cabecera principal mostrará **Version 13.0**.
+3. **Exportar "Todo en Uno" para NotebookLM (`.txt`)**:
+   - Dentro del modal de exportación, una tarjeta destacada (**Pack NotebookLM / Drive — Todo en Uno `.txt`**) permite generar con un toque un único archivo estructurado que reúne:
+     1. Encabezado con fecha, rango aplicado y Sets incluidos.
+     2. **Plantillas de Rutinas** (con Sets, superseries/biseries, series/rondas, precalentamiento, drop sets, objetivos y notas).
+     3. **Historial de Rendimiento Diario** (fecha, rutina, duración, calorías, FC promedio/máxima, comentario del día, precalentamiento `P1/P2`, series efectivas y drop sets).
+     4. **Maestro de Ejercicios** (catálogo alfabético con aclaraciones técnicas y en qué rutinas se utiliza cada ejercicio).
+   - Incluye botones **Compartir** (envío directo a Google Drive) y **Descargar**.
+
+### Identidad Visual y Consistencia
+
+- **Estética y paleta**: Se conserva íntegramente el tema oscuro existente (`slate-900`, bordes `white/10`, acentos `emerald-400` para compartir, `blue-400` para descargar y `amber-300` para archivadas).
+- **Acento distintivo para el Pack NotebookLM**: Tarjeta con borde y etiqueta sutil en tono cian/índigo (`cyan-400` / `emerald-400`) para ubicarla rápido sin romper la armonía oscura del modal.
+- **Densidad móvil**: Cada sección agrupa sus formatos en filas compactas (nombre del formato a la izquierda, botones `Compartir` y `Descargar` a la derecha) para evitar scroll excesivo en pantallas chicas.
 
 ---
 
-## 3. Decisiones Clave de Producto y Compromisos
+## 3. Decisiones Clave de Producto y Trade-Offs
 
-- **Autodetección no destructiva con prioridad para asignación manual**
-  - *Enfoque elegido*: Agregar `group?: string` opcional a cada rutina y resolver el Set en tiempo de lectura: si el usuario asignó un grupo explícito (o eligió `Sin Set`), se respeta ese valor; si está indefinido, se deduce automáticamente del prefijo inicial del título (`B1)` → `Set B`, `X)` → `Set X`).
-  - *Por qué*: Tus 15+ rutinas actuales quedan organizadas al instante sin modificar títulos, sin migraciones riesgosas y sin perder compatibilidad con backups viejos.
-  - *Alternativa descartada*: Crear una entidad separada "Conjunto" con IDs propios que obligara a migrar y re-vincular rutinas existentes.
-- **Seguridad al exportar CSV filtrado por Set**
-  - *Enfoque elegido*: Cuando el CSV se exporta con **Todos**, incluye el bloque de configuración completo como siempre; cuando se exporta filtrado a uno o varios Sets específicos, se genera un CSV puro de registros (sin bloque de configuración parcial).
-  - *Por qué*: Evita que una eventual reimportación de un CSV parcial de un solo Set sobrescriba el resto de tus rutinas activas.
-- **Respaldo JSON siempre completo**
-  - *Enfoque elegido*: El botón **Solo JSON** ignora el filtro de Set y exporta siempre todas las rutinas (con su campo `group` y `archived`), el Maestro y los logs del rango elegido.
-  - *Por qué*: Mantiene al JSON como red de seguridad confiable para restauración integral.
+- **Tipo MIME limpio + respaldo inteligente para `Compartir` en CSV**:
+  - *Enfoque elegido*: Enviar el CSV con tipo MIME limpio `text/csv` (sin `;charset=utf-8;`) al menú nativo de compartir. Si un navegador móvil particular igual rechazara `.csv`, reintentar automáticamente el envío nativo como `text/plain` antes de caer en descarga.
+  - *Por qué*: Respeta la lista blanca estricta de Web Share API en Chrome Android sin alterar el contenido del CSV ni romper la reimportación.
+  - *Alternativa descartada*: Forzar descarga siempre o cambiar la extensión al descargar (innecesario porque `text/csv` limpio funciona directo en Chrome Android).
+
+- **Texto estructurado (`.txt`) con sintaxis estilo Markdown en lugar de `.md` o `.docx`**:
+  - *Enfoque elegido*: Extensión `.txt` (`text/plain`) con encabezados `# / ## / ###`, viñetas y campos etiquetados en lenguaje natural.
+  - *Por qué*: Chrome Android bloquea compartir `.md` y `.docx` mediante el menú nativo, mientras que `.txt` se comparte siempre directo a Google Drive, puede abrirse como Google Docs y NotebookLM lo ingiere sin errores de maquetación.
+  - *Alternativa descartada*: Integración OAuth con Google Drive API (requeriría credenciales y flujos de redirección innecesarios para una app estática alojada en GitHub Pages).
+
+- **Respaldo JSON intacto**:
+  - *Enfoque elegido*: No modificar la exportación ni el flujo de compartir/descargar de JSON.
+  - *Por qué*: Confirmado explícitamente por el usuario para mantener la compatibilidad actual de backups.
 
 ---
 
 ## 4. Arquitectura Técnica y Estrategia de Datos *(Referencia Técnica)*
 
-### Diagrama de Componentes y Flujo de Estado
+### Diagrama de Flujo de Exportación
 
 ```text
-┌──────────────────────────────────────────────────────────────────────┐
-│                   Estado Local y Resolución de Sets                  │
-│  Routine.group?: string  ──▶  resolveRoutineGroup(routine)           │
-│     • Valor manual explícito ("Set B", "Fuerza", "" = Sin Set)       │
-│     • Si es undefined: detecta prefijo B1)/C2)/D1)/X) -> "Set B"...  │
-└───────────────┬──────────────────────────┬───────────────────────────┘
-                │                          │
-                ▼                          ▼
-┌─────────────────────────────────┐  ┌─────────────────────────────────┐
-│        Pantalla Principal       │  │       Editor de Plantilla       │
-│  • Filtros: [Todos][B][C][D][X] │  │  • Selector rápido de Set       │
-│  • Grupos visuales por Set      │  │  • Texto libre / Sin Set        │
-│  • Modo Archivar: chips por Set │  │  • Muestra si es autodetectado  │
-│  • Acordeón Archivadas por Set  │  └─────────────────────────────────┘
-│    con botón "Restaurar Set"    │
-└─────────────────────────────────┘  ┌─────────────────────────────────┐
-                                     │   Modal Configuración/Backups   │
-                                     │  • Filtro multi-Set (Activas):  │
-                                     │    - Plantillas PDF (por Set)   │
-                                     │    - Reporte PDF diario         │
-                                     │    - Reporte CSV                │
-                                     │  • JSON v13.0 (siempre completo)│
-                                     │  • Filtro multi-Set (Archivadas)│
-                                     │    - Plantillas Archivadas PDF  │
-                                     │    - Registros Archivadas PDF/CSV│
-                                     └─────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                       Modal "Exportar / Restaurar"                      │
+│  [Rango de Fechas]   [Filtro Sets Activos]   [Filtro Sets Archivados]   │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+        ┌───────────────────────┼───────────────────────┐
+        ▼                       ▼                       ▼
+┌───────────────┐     ┌───────────────────┐     ┌───────────────────┐
+│  PDF (jsPDF)  │     │   Texto (.txt)    │     │   CSV / JSON      │
+│  • Plantillas │     │  • Todo en Uno    │     │  • CSV (MIME      │
+│  • Rendimiento│     │  • Plantillas     │     │    text/csv puro) │
+│  • Archivadas │     │  • Rendimiento    │     │  • Archivadas CSV │
+│  • Maestro    │     │  • Archivadas     │     │  • JSON (sin      │
+└───────┬───────┘     │  • Maestro        │     │    cambios)       │
+        │             └─────────┬─────────┘     └─────────┬─────────┘
+        │                       │                         │
+        └───────────────────────┼─────────────────────────┘
+                                ▼
+             ┌─────────────────────────────────────┐
+             │     Despachador Unificado de Envío  │
+             │  action === 'share':                │
+             │   1) MIME limpio (sin ;charset=)    │
+             │   2) navigator.canShare + share()   │
+             │   3) Fallback seguro a descarga     │
+             │  action === 'download':             │
+             │   • Descarga directa con nombre     │
+             │     descriptivo (Set + Fecha)       │
+             └─────────────────────────────────────┘
 ```
 
-### Modelo de Datos y Compatibilidad
+### Estructura de Datos y Compatibilidad
 
-- **Rutina**: Se añade la propiedad opcional `group?: string`.
-  - `undefined`: usa detección automática por prefijo de título.
-  - `""` (cadena vacía): explícitamente *Sin Set* (anula la autodetección si alguna vez querés sacar una rutina de un Set).
-  - `"Set B"` u otro nombre: grupo explícito elegido por el usuario.
-- **Selector de rutina en días sin rutina asignada**: También ordena y etiqueta claramente por Set para encontrar rápido el día correspondiente.
-- **Compatibilidad de backups**: Backups JSON `v11`, `v12.x` y `v13.0` se restauran sin problemas; cualquier rutina vieja sin `group` se organiza sola por autodetección.
-
-### Mapeo de Interacciones y Transiciones de Estado
-
-- **Cambiar filtro de Set en inicio (`activeGroupFilter`)** → Filtra la vista de *Tus Rutinas* a `ALL` o al grupo seleccionado, mostrando secciones agrupadas cuando es `ALL`.
-- **Tocar un chip de Set en modo Archivar (`toggleArchiveGroup(groupKey)`)** → Si todas las rutinas activas de ese Set ya están marcadas, las desmarca; de lo contrario, suma todas las rutinas activas de ese Set a `selectedForArchive`.
-- **Restaurar un Set archivado completo (`unarchiveRoutines(ids)`)** → Elimina `archived` en lote para todas las rutinas del Set archivado y las devuelve al instante a *Tus Rutinas*.
-- **Tocar chips de Set en el modal de exportación (`selectedExportGroups` / `selectedArchivedExportGroups`)** → Permite alternar `Todos` o combinar múltiples Sets, pasando la lista de `routineIds` filtrados a las funciones de generación de PDF de plantillas, PDF diario y CSV, con títulos y nombres de archivo descriptivos.
+- **Cero cambios en el esquema almacenado**: Todos los datos de `localStorage` (rutinas, grupos/Sets, archivadas, historial diario y maestro de ejercicios) se leen en modo solo lectura; no requiere migración.
+- **Nombres de archivo claros**:
+  - Todo en uno: `gym_notebooklm_completo_YYYY-MM-DD.txt` (o con slug de Sets: `gym_notebooklm_set_b_YYYY-MM-DD.txt`).
+  - Plantillas: `plantillas_rutinas_YYYY-MM-DD.txt` / `plantillas_<sets>_YYYY-MM-DD.txt` (y variante `plantillas_archivadas_...txt`).
+  - Rendimiento: `gym_export_YYYY-MM-DD.txt` / `gym_export_<sets>_YYYY-MM-DD.txt` (y variante `gym_archivadas_...txt`).
+  - Maestro: `maestro_ejercicios_YYYY-MM-DD.txt`.
+- **Mapeo de interacciones**:
+  - Todos los botones de exportación en el modal (Rendimiento, Plantillas, Maestro, Archivadas y Pack Todo en Uno) invocan sus respectivos generadores respetando el filtro de Sets y rango de fechas vigentes, y muestran alerta clara si el filtro seleccionado no tiene datos.
+  - Versión visible en encabezado actualizada a **`Version 13.1`** y versión del respaldo JSON actualizada a **`v13.1`**.
