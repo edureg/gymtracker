@@ -1,4 +1,4 @@
-import { DropSetEntry, Exercise, SetData, SupersetGroup } from '../types';
+import { DropSetEntry, Exercise, Routine, SetData, SupersetGroup } from '../types';
 
 export type RoutineBlock =
   | { type: 'single'; exercise: Exercise }
@@ -141,3 +141,103 @@ export function formatDateDMY(isoDate: string): string {
   if (parts.length !== 3) return isoDate;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
+
+export const UNGROUPED_KEY = '__ungrouped__';
+export const UNGROUPED_LABEL = 'Sin Set';
+
+export function detectRoutineGroupFromTitle(title: string): string | null {
+  const trimmed = (title || '').trim();
+  if (!trimmed) return null;
+
+  const explicitSetMatch = trimmed.match(/^set\s+([A-Za-z0-9]+)\b/i);
+  if (explicitSetMatch) {
+    return `Set ${explicitSetMatch[1].toUpperCase()}`;
+  }
+
+  const prefixMatch = trimmed.match(/^([A-Za-z])(?:\d+)?\s*[\)\.\-:]\s*/);
+  if (prefixMatch) {
+    return `Set ${prefixMatch[1].toUpperCase()}`;
+  }
+
+  return null;
+}
+
+export function resolveRoutineGroup(routine: Pick<Routine, 'title' | 'group'>): {
+  name: string | null;
+  key: string;
+  label: string;
+  isAutoDetected: boolean;
+} {
+  if (routine.group !== undefined) {
+    const trimmed = routine.group.trim();
+    if (trimmed) {
+      return { name: trimmed, key: trimmed, label: trimmed, isAutoDetected: false };
+    }
+    return { name: null, key: UNGROUPED_KEY, label: UNGROUPED_LABEL, isAutoDetected: false };
+  }
+
+  const detected = detectRoutineGroupFromTitle(routine.title || '');
+  if (detected) {
+    return { name: detected, key: detected, label: detected, isAutoDetected: true };
+  }
+
+  return { name: null, key: UNGROUPED_KEY, label: UNGROUPED_LABEL, isAutoDetected: false };
+}
+
+export type RoutineGroupSection = {
+  key: string;
+  label: string;
+  routines: Routine[];
+};
+
+export function groupRoutinesBySet(routines: Routine[]): RoutineGroupSection[] {
+  const map = new Map<string, RoutineGroupSection>();
+
+  for (const r of routines) {
+    const resolved = resolveRoutineGroup(r);
+    const existing = map.get(resolved.key);
+    if (existing) {
+      existing.routines.push(r);
+    } else {
+      map.set(resolved.key, {
+        key: resolved.key,
+        label: resolved.label,
+        routines: [r]
+      });
+    }
+  }
+
+  const sections = Array.from(map.values());
+  const named = sections.filter(s => s.key !== UNGROUPED_KEY);
+  const ungrouped = sections.filter(s => s.key === UNGROUPED_KEY);
+  return [...named, ...ungrouped];
+}
+
+export function getAllKnownGroups(routines: Routine[]): string[] {
+  const seen = new Set<string>();
+  const groups: string[] = [];
+  for (const r of routines) {
+    const resolved = resolveRoutineGroup(r);
+    if (resolved.name && !seen.has(resolved.name)) {
+      seen.add(resolved.name);
+      groups.push(resolved.name);
+    }
+  }
+  return groups;
+}
+
+export function formatGroupsSlug(groupLabels: string[]): string {
+  return groupLabels
+    .map(label =>
+      label
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+    )
+    .filter(Boolean)
+    .join('_')
+    .slice(0, 48);
+}
+

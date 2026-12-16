@@ -12,16 +12,18 @@ import {
   X,
   Pencil,
   Check,
-  Archive
+  Archive,
+  FolderOpen
 } from 'lucide-react';
 import { Routine, Exercise, SupersetGroup } from '../types';
-import { RoutineBlock, groupExercisesIntoBlocks, normalizeDropSets } from '../utils/routineBlocks';
+import { RoutineBlock, groupExercisesIntoBlocks, normalizeDropSets, resolveRoutineGroup, UNGROUPED_KEY } from '../utils/routineBlocks';
 import AddExerciseModal from './AddExerciseModal';
 import { motion, Reorder, useDragControls } from 'motion/react';
 
 interface Props {
   routine: Routine;
   exerciseBank: Exercise[];
+  availableGroups?: string[];
   onUpdate: (r: Routine) => void;
   onRenameExercise: (exId: string, newName: string) => string | null;
   onClose: () => void;
@@ -607,7 +609,7 @@ const SortableSupersetItem: React.FC<SortableSupersetProps> = ({
   );
 };
 
-export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRenameExercise, onClose, onArchive, onDelete }: Props) {
+export default function EditRoutineView({ routine, exerciseBank, availableGroups = [], onUpdate, onRenameExercise, onClose, onArchive, onDelete }: Props) {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [targetSupersetForAdd, setTargetSupersetForAdd] = useState<SupersetGroup | null>(null);
   const [isAddSupersetModalOpen, setIsAddSupersetModalOpen] = useState(false);
@@ -617,6 +619,32 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRen
 
   const [title, setTitle] = useState(routine.title);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [customGroupInput, setCustomGroupInput] = useState('');
+  const [isAddingCustomGroup, setIsAddingCustomGroup] = useState(false);
+
+  const resolvedGroup = resolveRoutineGroup({ title, group: routine.group });
+  const suggestedGroups = Array.from(
+    new Set([
+      ...availableGroups,
+      ...(resolvedGroup.name ? [resolvedGroup.name] : [])
+    ])
+  );
+
+  const handleSelectGroup = (nextGroup: string | null) => {
+    if (nextGroup === null) {
+      onUpdate({ ...routine, group: '' });
+    } else {
+      onUpdate({ ...routine, group: nextGroup });
+    }
+    setIsAddingCustomGroup(false);
+    setCustomGroupInput('');
+  };
+
+  const handleApplyCustomGroup = () => {
+    const trimmed = customGroupInput.trim();
+    if (!trimmed) return;
+    handleSelectGroup(trimmed);
+  };
 
   const activeExercises = routine.exercises.filter(ex => ex.isActive !== false);
   const inactiveExercises = routine.exercises.filter(ex => ex.isActive === false);
@@ -946,6 +974,87 @@ export default function EditRoutineView({ routine, exerciseBank, onUpdate, onRen
             <div className="p-2 bg-white/5 rounded-xl group-hover:bg-white/10 transition-colors">
               <PenLine className="w-5 h-5 text-gray-400 group-hover:text-white" />
             </div>
+          </div>
+        )}
+      </div>
+
+      <div className="mb-5 bg-slate-900/70 border border-white/10 rounded-2xl p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400">
+            <FolderOpen className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Set / Grupo</span>
+          </div>
+          <div className="text-xs text-gray-400 flex items-center gap-1.5">
+            <span className="font-semibold text-emerald-300">{resolvedGroup.label}</span>
+            {resolvedGroup.isAutoDetected && (
+              <span className="text-[11px] text-gray-500">(detectado)</span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {suggestedGroups.map((grp) => {
+            const isActive = resolvedGroup.name === grp;
+            return (
+              <button
+                key={grp}
+                type="button"
+                onClick={() => handleSelectGroup(grp)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-300'
+                    : 'bg-black/40 border-white/10 text-gray-400 hover:text-white hover:border-white/25'
+                }`}
+              >
+                {grp}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => handleSelectGroup(null)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+              resolvedGroup.key === UNGROUPED_KEY
+                ? 'bg-white/15 border-white/30 text-white'
+                : 'bg-black/40 border-white/10 text-gray-500 hover:text-gray-300 hover:border-white/20'
+            }`}
+          >
+            Sin Set
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsAddingCustomGroup(!isAddingCustomGroup)}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-dashed border-emerald-400/40 text-emerald-400 hover:bg-emerald-400/10 transition-colors cursor-pointer"
+          >
+            + Nuevo Set
+          </button>
+        </div>
+
+        {isAddingCustomGroup && (
+          <div className="flex gap-2 pt-1">
+            <input
+              type="text"
+              value={customGroupInput}
+              onChange={(e) => setCustomGroupInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleApplyCustomGroup();
+                if (e.key === 'Escape') {
+                  setIsAddingCustomGroup(false);
+                  setCustomGroupInput('');
+                }
+              }}
+              placeholder="Ej: Set E, Fuerza, Vacaciones..."
+              autoFocus
+              className="flex-1 bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-400"
+            />
+            <button
+              type="button"
+              onClick={handleApplyCustomGroup}
+              disabled={!customGroupInput.trim()}
+              className="px-3.5 py-2 bg-emerald-400 text-black text-xs font-bold rounded-lg hover:bg-emerald-300 disabled:opacity-40 cursor-pointer"
+            >
+              Guardar
+            </button>
           </div>
         )}
       </div>

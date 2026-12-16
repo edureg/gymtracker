@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Reorder, useDragControls } from 'motion/react';
-import { ChevronLeft, BookOpen, GripVertical, ArrowUpDown, ChevronRight, ChevronDown, ChevronUp, PenLine, Plus, Unlock, Lock, Download, Upload, Timer as TimerIcon, History, X, Home, Calendar, CheckCircle, Settings, Archive, ArchiveRestore, Check } from 'lucide-react';
+import { ChevronLeft, BookOpen, GripVertical, ArrowUpDown, ChevronRight, ChevronDown, ChevronUp, PenLine, Plus, Unlock, Lock, Download, Upload, Timer as TimerIcon, History, X, Home, Calendar, CheckCircle, Settings, Archive, ArchiveRestore, Check, FolderOpen } from 'lucide-react';
 import { RoutineConfig, DayLog, Exercise, Routine, SetData } from './types';
 import { loadRoutineConfig, saveRoutineConfig, getDayLog, saveDayLog, getLastDayMetrics, getMasterExercises, updateMasterExerciseNote, deleteMasterExercise } from './utils/storage';
 import MasterManagerModal from './components/MasterManagerModal';
@@ -13,7 +13,7 @@ import AddExerciseModal from './components/AddExerciseModal';
 import RoutineHistoryModal from './components/RoutineHistoryModal';
 import EditRoutineView from './components/EditRoutineView';
 import CalendarView from './components/CalendarView';
-import { groupExercisesIntoBlocks, hasRecordedDrops, hasRecordedWarmups } from './utils/routineBlocks';
+import { groupExercisesIntoBlocks, hasRecordedDrops, hasRecordedWarmups, groupRoutinesBySet, getAllKnownGroups } from './utils/routineBlocks';
 
 const setEntryHasData = (entry: any): boolean =>
   Boolean(entry && typeof entry === 'object' && (entry.reps || entry.weight || entry.time || entry.done || hasRecordedDrops(entry.drops)));
@@ -69,6 +69,9 @@ export default function App() {
   const [isSelectingToArchive, setIsSelectingToArchive] = useState(false);
   const [selectedForArchive, setSelectedForArchive] = useState<string[]>([]);
   const [isArchivedOpen, setIsArchivedOpen] = useState(false);
+  const [activeGroupFilter, setActiveGroupFilter] = useState<string>('ALL');
+  const [selectedExportGroups, setSelectedExportGroups] = useState<string[]>([]);
+  const [selectedArchivedExportGroups, setSelectedArchivedExportGroups] = useState<string[]>([]);
   const [exportRangeType, setExportRangeType] = useState<'30_days' | 'custom' | 'all'>('30_days');
   const [exportStartDate, setExportStartDate] = useState(() => {
     const d = new Date();
@@ -344,15 +347,16 @@ export default function App() {
 
   const executeExport = (type: 'csv' | 'json' | 'pdf' | 'all', action: 'share' | 'download' = 'share') => {
     const { startStr, endStr } = resolveExportRange();
+    const activeGroupKeys = validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined;
 
     if (type === 'csv' || type === 'all') {
-      exportCSV(routineConfig, startStr, endStr, action);
+      exportCSV(routineConfig, startStr, endStr, action, false, activeGroupKeys);
     }
     if (type === 'json' || type === 'all') {
       exportJSON(routineConfig, startStr, endStr, action);
     }
     if (type === 'pdf' || type === 'all') {
-      exportPDF(routineConfig, startStr, endStr, action);
+      exportPDF(routineConfig, startStr, endStr, action, false, activeGroupKeys);
     }
 
     closeExportModal();
@@ -363,13 +367,15 @@ export default function App() {
     action: 'share' | 'download' = 'share'
   ) => {
     const { startStr, endStr } = resolveExportRange();
+    const archivedGroupKeys =
+      validSelectedArchivedExportGroups.length > 0 ? validSelectedArchivedExportGroups : undefined;
 
     if (type === 'templates_pdf') {
-      exportArchivedRoutinesPDF(routineConfig, action);
+      exportArchivedRoutinesPDF(routineConfig, action, archivedGroupKeys);
     } else if (type === 'logs_pdf') {
-      exportArchivedPDF(routineConfig, startStr, endStr, action);
+      exportArchivedPDF(routineConfig, startStr, endStr, action, archivedGroupKeys);
     } else if (type === 'logs_csv') {
-      exportArchivedCSV(routineConfig, startStr, endStr, action);
+      exportArchivedCSV(routineConfig, startStr, endStr, action, archivedGroupKeys);
     }
 
     closeExportModal();
@@ -389,22 +395,55 @@ export default function App() {
     setSelectedForArchive([]);
   };
 
-  const unarchiveRoutine = (routineId: string) => {
-    const target = routineConfig[routineId];
-    if (!target) return;
-    const restored: Routine = { ...target };
-    delete restored.archived;
-    const newConfig: RoutineConfig = {
-      ...routineConfig,
-      [routineId]: restored,
-    };
+  const unarchiveRoutines = (routineIds: string[]) => {
+    if (routineIds.length === 0) return;
+    const idSet = new Set(routineIds);
+    const newConfig: RoutineConfig = {};
+    Object.keys(routineConfig).forEach((rId) => {
+      const r = routineConfig[rId];
+      if (idSet.has(rId)) {
+        const restored: Routine = { ...r };
+        delete restored.archived;
+        newConfig[rId] = restored;
+      } else {
+        newConfig[rId] = r;
+      }
+    });
     setRoutineConfig(newConfig);
     saveRoutineConfig(newConfig);
+  };
+
+  const unarchiveRoutine = (routineId: string) => {
+    unarchiveRoutines([routineId]);
   };
 
   const toggleSelectForArchive = (routineId: string) => {
     setSelectedForArchive((prev) =>
       prev.includes(routineId) ? prev.filter((id) => id !== routineId) : [...prev, routineId]
+    );
+  };
+
+  const toggleArchiveGroup = (groupRoutines: Routine[]) => {
+    const ids = groupRoutines.map(r => r.id);
+    if (ids.length === 0) return;
+    setSelectedForArchive((prev) => {
+      const allSelected = ids.every(id => prev.includes(id));
+      if (allSelected) {
+        return prev.filter(id => !ids.includes(id));
+      }
+      return Array.from(new Set([...prev, ...ids]));
+    });
+  };
+
+  const toggleExportGroup = (groupKey: string) => {
+    setSelectedExportGroups((prev) =>
+      prev.includes(groupKey) ? prev.filter(k => k !== groupKey) : [...prev, groupKey]
+    );
+  };
+
+  const toggleArchivedExportGroup = (groupKey: string) => {
+    setSelectedArchivedExportGroups((prev) =>
+      prev.includes(groupKey) ? prev.filter(k => k !== groupKey) : [...prev, groupKey]
     );
   };
 
@@ -801,6 +840,37 @@ export default function App() {
   const activeRoutinesList = allRoutinesList.filter(r => !r.archived);
   const archivedRoutinesList = allRoutinesList.filter(r => Boolean(r.archived));
 
+  const allKnownGroups = getAllKnownGroups(allRoutinesList);
+  const activeGroupSections = groupRoutinesBySet(activeRoutinesList);
+  const archivedGroupSections = groupRoutinesBySet(archivedRoutinesList);
+
+  const effectiveActiveFilter =
+    activeGroupFilter !== 'ALL' && activeGroupSections.some(s => s.key === activeGroupFilter)
+      ? activeGroupFilter
+      : 'ALL';
+  const filteredActiveSections =
+    effectiveActiveFilter === 'ALL'
+      ? activeGroupSections
+      : activeGroupSections.filter(s => s.key === effectiveActiveFilter);
+  const filteredActiveRoutines = filteredActiveSections.flatMap(s => s.routines);
+  const showActiveGroupUI =
+    activeGroupSections.length > 1 ||
+    (activeGroupSections.length === 1 && activeGroupSections[0].key !== '__ungrouped__');
+
+  const validSelectedExportGroups = selectedExportGroups.filter(k =>
+    activeGroupSections.some(s => s.key === k)
+  );
+  const validSelectedExportLabels = activeGroupSections
+    .filter(s => validSelectedExportGroups.includes(s.key))
+    .map(s => s.label);
+
+  const validSelectedArchivedExportGroups = selectedArchivedExportGroups.filter(k =>
+    archivedGroupSections.some(s => s.key === k)
+  );
+  const validSelectedArchivedExportLabels = archivedGroupSections
+    .filter(s => validSelectedArchivedExportGroups.includes(s.key))
+    .map(s => s.label);
+
   return (
     <div className="max-w-[600px] mx-auto pb-24 px-4 pt-5">
       {currentView === 'home' ? (
@@ -810,7 +880,7 @@ export default function App() {
               <h1 className="text-3xl font-black tracking-tight bg-gradient-to-br from-white via-gray-200 to-gray-500 bg-clip-text text-transparent mb-1">
                 Gym Tracker
               </h1>
-              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 12.4</div>
+              <div className="text-xs font-semibold text-emerald-400/80 tracking-widest uppercase">Version 13.0</div>
             </div>
             <div className="flex gap-2">
               <button 
@@ -920,6 +990,39 @@ export default function App() {
                  </div>
              </div>
 
+             {showActiveGroupUI && !isReorderingRoutines && activeRoutinesList.length > 0 && (
+               <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+                 <button
+                   type="button"
+                   onClick={() => setActiveGroupFilter('ALL')}
+                   className={`px-3.5 py-2 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
+                     effectiveActiveFilter === 'ALL'
+                       ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-300'
+                       : 'bg-slate-900/80 border-white/10 text-gray-400 hover:text-white hover:border-white/20'
+                   }`}
+                 >
+                   Todos ({activeRoutinesList.length})
+                 </button>
+                 {activeGroupSections.map((section) => {
+                   const isSelectedTab = effectiveActiveFilter === section.key;
+                   return (
+                     <button
+                       key={section.key}
+                       type="button"
+                       onClick={() => setActiveGroupFilter(section.key)}
+                       className={`px-3.5 py-2 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
+                         isSelectedTab
+                           ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-300'
+                           : 'bg-slate-900/80 border-white/10 text-gray-400 hover:text-white hover:border-white/20'
+                       }`}
+                     >
+                       {section.label} ({section.routines.length})
+                     </button>
+                   );
+                 })}
+               </div>
+             )}
+
              {isSelectingToArchive && activeRoutinesList.length > 0 && (
                <div className="bg-amber-500/10 border border-amber-400/30 rounded-2xl p-4 space-y-3">
                  <div className="flex items-center justify-between gap-2">
@@ -929,23 +1032,57 @@ export default function App() {
                      </div>
                      <div className="text-xs text-gray-400">
                        {selectedForArchive.length === 0
-                         ? 'Tocá una o varias tarjetas para elegirlas'
+                         ? 'Tocá un Set completo o elegí tarjetas individuales'
                          : `${selectedForArchive.length} ${selectedForArchive.length === 1 ? 'rutina seleccionada' : 'rutinas seleccionadas'}`}
                      </div>
                    </div>
                    <button
                      onClick={() => {
-                       if (selectedForArchive.length === activeRoutinesList.length) {
-                         setSelectedForArchive([]);
+                       const visibleIds = filteredActiveRoutines.map(r => r.id);
+                       const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selectedForArchive.includes(id));
+                       if (allVisibleSelected) {
+                         setSelectedForArchive(prev => prev.filter(id => !visibleIds.includes(id)));
                        } else {
-                         setSelectedForArchive(activeRoutinesList.map(r => r.id));
+                         setSelectedForArchive(prev => Array.from(new Set([...prev, ...visibleIds])));
                        }
                      }}
                      className="text-xs font-semibold text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 px-3 py-1.5 rounded-lg border border-amber-400/20 transition-colors cursor-pointer whitespace-nowrap"
                    >
-                     {selectedForArchive.length === activeRoutinesList.length ? 'Ninguna' : 'Todas'}
+                     {filteredActiveRoutines.length > 0 && filteredActiveRoutines.every(r => selectedForArchive.includes(r.id))
+                       ? 'Ninguna'
+                       : 'Todas'}
                    </button>
                  </div>
+
+                 {activeGroupSections.length > 1 && (
+                   <div className="space-y-1.5 pt-1 border-t border-amber-400/15">
+                     <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-300/80">
+                       Marcar Set completo:
+                     </div>
+                     <div className="flex flex-wrap gap-1.5">
+                       {activeGroupSections.map((section) => {
+                         const isGroupSelected =
+                           section.routines.length > 0 &&
+                           section.routines.every(r => selectedForArchive.includes(r.id));
+                         return (
+                           <button
+                             key={section.key}
+                             type="button"
+                             onClick={() => toggleArchiveGroup(section.routines)}
+                             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer tabular-nums ${
+                               isGroupSelected
+                                 ? 'bg-amber-400 text-black border-amber-400'
+                                 : 'bg-black/40 text-amber-200/90 border-amber-400/30 hover:bg-amber-400/15'
+                             }`}
+                           >
+                             {section.label} ({section.routines.length})
+                           </button>
+                         );
+                       })}
+                     </div>
+                   </div>
+                 )}
+
                  <div className="flex gap-2">
                    <button
                      onClick={() => {
@@ -999,7 +1136,7 @@ export default function App() {
                  </Reorder.Group>
              ) : isSelectingToArchive ? (
                  <div className="space-y-3">
-                     {activeRoutinesList.map((routine: Routine) => {
+                     {filteredActiveRoutines.map((routine: Routine) => {
                         const isSelected = selectedForArchive.includes(routine.id);
                         return (
                           <button
@@ -1037,47 +1174,80 @@ export default function App() {
                      })}
                  </div>
              ) : (
-                 <div className="space-y-4">
-                     {activeRoutinesList.map((routine: Routine) => (
-                        <div key={routine.id} className="bg-slate-900 border border-white/5 rounded-3xl p-5 flex flex-col gap-4 hover:border-white/10 transition-colors group">
-                           <div className="flex justify-between items-start">
-                              <div>
-                                  <h4 className="text-xl font-bold text-white group-hover:text-emerald-400 transition-colors mb-1">{routine.title}</h4>
-                                  <div className="text-sm text-gray-500 tabular-nums">
-                                    {routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios
-                                    {routine.supersets && Object.keys(routine.supersets).length > 0 && (
-                                      <span> · {Object.keys(routine.supersets).length} {Object.keys(routine.supersets).length === 1 ? 'superserie' : 'superseries'}</span>
-                                    )}
-                                  </div>
+                 <div className="space-y-6">
+                     {filteredActiveSections.map((section) => (
+                       <div key={section.key} className="space-y-3.5">
+                         {showActiveGroupUI && (
+                           <div className="flex items-center justify-between px-1 pt-1">
+                             <div className="flex items-center gap-2">
+                               <FolderOpen className="w-4 h-4 text-emerald-400/80" />
+                               <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-300/90">
+                                 {section.label}
+                               </span>
+                               <span className="text-xs text-gray-500 tabular-nums">
+                                 · {section.routines.length} {section.routines.length === 1 ? 'rutina' : 'rutinas'}
+                               </span>
+                             </div>
+                             <button
+                               type="button"
+                               onClick={() => {
+                                 const count = section.routines.length;
+                                 if (window.confirm(`¿Archivar todo ${section.label} (${count} ${count === 1 ? 'rutina' : 'rutinas'})? Conservarás todo tu historial y podrás restaurarlo cuando quieras.`)) {
+                                   archiveRoutines(section.routines.map(r => r.id));
+                                 }
+                               }}
+                               className="text-xs text-gray-500 hover:text-amber-300 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-400/10 transition-colors cursor-pointer"
+                               title={`Archivar todo ${section.label}`}
+                             >
+                               <Archive className="w-3.5 h-3.5" /> Archivar Set
+                             </button>
+                           </div>
+                         )}
+
+                         <div className="space-y-4">
+                           {section.routines.map((routine: Routine) => (
+                              <div key={routine.id} className="bg-slate-900 border border-white/5 rounded-3xl p-5 flex flex-col gap-4 hover:border-white/10 transition-colors group">
+                                 <div className="flex justify-between items-start">
+                                    <div>
+                                        <h4 className="text-xl font-bold text-white group-hover:text-emerald-400 transition-colors mb-1">{routine.title}</h4>
+                                        <div className="text-sm text-gray-500 tabular-nums">
+                                          {routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios
+                                          {routine.supersets && Object.keys(routine.supersets).length > 0 && (
+                                            <span> · {Object.keys(routine.supersets).length} {Object.keys(routine.supersets).length === 1 ? 'superserie' : 'superseries'}</span>
+                                          )}
+                                        </div>
+                                    </div>
+                                    <button 
+                                        onClick={() => {
+                                            setEditingRoutineId(routine.id);
+                                            setCurrentView('edit_routine');
+                                        }}
+                                        className="bg-black/40 text-gray-400 hover:text-white p-2.5 rounded-xl border border-white/5 hover:border-white/20 transition-all cursor-pointer"
+                                        title="Editar Plantilla"
+                                    >
+                                        <PenLine className="w-4 h-4" />
+                                    </button>
+                                 </div>
+                                 
+                                 <div className="flex gap-2">
+                                    <button 
+                                       onClick={() => startRoutineToday(routine.id)}
+                                       className="flex-1 py-3 bg-white/5 text-emerald-400 border border-emerald-400/20 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-emerald-400/10 transition-colors"
+                                    >
+                                       Entrenar Hoy
+                                    </button>
+                                    <button 
+                                       onClick={() => openHistoryModal(routine)}
+                                       className="px-4 py-3 bg-black/40 text-gray-300 border border-white/5 rounded-xl font-semibold flex items-center justify-center hover:bg-white/10 transition-colors"
+                                       title="Historial de esta rutina"
+                                    >
+                                       <History className="w-5 h-5" />
+                                    </button>
+                                 </div>
                               </div>
-                              <button 
-                                  onClick={() => {
-                                      setEditingRoutineId(routine.id);
-                                      setCurrentView('edit_routine');
-                                  }}
-                                  className="bg-black/40 text-gray-400 hover:text-white p-2.5 rounded-xl border border-white/5 hover:border-white/20 transition-all cursor-pointer"
-                                  title="Editar Plantilla"
-                              >
-                                  <PenLine className="w-4 h-4" />
-                              </button>
-                           </div>
-                           
-                           <div className="flex gap-2">
-                              <button 
-                                 onClick={() => startRoutineToday(routine.id)}
-                                 className="flex-1 py-3 bg-white/5 text-emerald-400 border border-emerald-400/20 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-emerald-400/10 transition-colors"
-                              >
-                                 Entrenar Hoy
-                              </button>
-                              <button 
-                                 onClick={() => openHistoryModal(routine)}
-                                 className="px-4 py-3 bg-black/40 text-gray-300 border border-white/5 rounded-xl font-semibold flex items-center justify-center hover:bg-white/10 transition-colors"
-                                 title="Historial de esta rutina"
-                              >
-                                 <History className="w-5 h-5" />
-                              </button>
-                           </div>
-                        </div>
+                           ))}
+                         </div>
+                       </div>
                      ))}
                  </div>
              )}
@@ -1130,38 +1300,65 @@ export default function App() {
                  </button>
 
                  {isArchivedOpen && (
-                   <div className="mt-3 space-y-3">
-                     {archivedRoutinesList.map((routine: Routine) => (
-                       <div
-                         key={routine.id}
-                         className="bg-slate-900/50 border border-white/5 rounded-2xl p-4 flex flex-col gap-3"
-                       >
-                         <div>
-                           <h4 className="text-base font-bold text-gray-200 mb-0.5">{routine.title}</h4>
-                           <div className="text-xs text-gray-500 tabular-nums">
-                             {routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios
-                             {routine.supersets && Object.keys(routine.supersets).length > 0 && (
-                               <span> · {Object.keys(routine.supersets).length} {Object.keys(routine.supersets).length === 1 ? 'superserie' : 'superseries'}</span>
-                             )}
+                   <div className="mt-3 space-y-4">
+                     {archivedGroupSections.map((section) => (
+                       <div key={section.key} className="space-y-2.5">
+                         <div className="flex items-center justify-between px-1">
+                           <div className="flex items-center gap-2">
+                             <FolderOpen className="w-3.5 h-3.5 text-amber-400/80" />
+                             <span className="text-xs font-bold uppercase tracking-wider text-amber-300/80">
+                               {section.label}
+                             </span>
+                             <span className="text-xs text-gray-500 tabular-nums">
+                               ({section.routines.length})
+                             </span>
                            </div>
+                           {section.routines.length > 1 && (
+                             <button
+                               type="button"
+                               onClick={() => unarchiveRoutines(section.routines.map(r => r.id))}
+                               className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                             >
+                               <ArchiveRestore className="w-3.5 h-3.5" /> Restaurar {section.label}
+                             </button>
+                           )}
                          </div>
 
-                         <div className="flex gap-2">
-                           <button
-                             type="button"
-                             onClick={() => unarchiveRoutine(routine.id)}
-                             className="flex-1 py-2.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-emerald-500/20 transition-colors cursor-pointer"
-                           >
-                             <ArchiveRestore className="w-4 h-4" /> Restaurar
-                           </button>
-                           <button
-                             type="button"
-                             onClick={() => openHistoryModal(routine)}
-                             className="px-4 py-2.5 bg-black/40 text-gray-300 border border-white/10 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-white/10 transition-colors cursor-pointer"
-                             title="Ver historial de esta rutina"
-                           >
-                             <History className="w-4 h-4" /> Historial
-                           </button>
+                         <div className="space-y-2.5">
+                           {section.routines.map((routine: Routine) => (
+                             <div
+                               key={routine.id}
+                               className="bg-slate-900/50 border border-white/5 rounded-2xl p-4 flex flex-col gap-3"
+                             >
+                               <div>
+                                 <h4 className="text-base font-bold text-gray-200 mb-0.5">{routine.title}</h4>
+                                 <div className="text-xs text-gray-500 tabular-nums">
+                                   {routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios
+                                   {routine.supersets && Object.keys(routine.supersets).length > 0 && (
+                                     <span> · {Object.keys(routine.supersets).length} {Object.keys(routine.supersets).length === 1 ? 'superserie' : 'superseries'}</span>
+                                   )}
+                                 </div>
+                               </div>
+
+                               <div className="flex gap-2">
+                                 <button
+                                   type="button"
+                                   onClick={() => unarchiveRoutine(routine.id)}
+                                   className="flex-1 py-2.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                                 >
+                                   <ArchiveRestore className="w-4 h-4" /> Restaurar
+                                 </button>
+                                 <button
+                                   type="button"
+                                   onClick={() => openHistoryModal(routine)}
+                                   className="px-4 py-2.5 bg-black/40 text-gray-300 border border-white/10 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-white/10 transition-colors cursor-pointer"
+                                   title="Ver historial de esta rutina"
+                                 >
+                                   <History className="w-4 h-4" /> Historial
+                                 </button>
+                               </div>
+                             </div>
+                           ))}
                          </div>
                        </div>
                      ))}
@@ -1193,6 +1390,7 @@ export default function App() {
           <EditRoutineView 
               routine={routineConfig[editingRoutineId]}
               exerciseBank={Array.from(allExercisesMap.values())}
+              availableGroups={allKnownGroups}
               onRenameExercise={(exId, newName) => renameExerciseGlobally(exId, newName)}
               onUpdate={(updated) => {
                  const oldRoutine = routineConfig[updated.id];
@@ -1324,16 +1522,25 @@ export default function App() {
             <div className="text-center py-10">
               <h2 className="text-xl font-bold mb-6 text-emerald-400">¿Qué rutina vas a hacer este día?</h2>
               {activeRoutinesList.length > 0 ? (
-                <div className="space-y-4 px-4">
-                  {activeRoutinesList.map((routine: Routine) => (
-                    <div key={routine.id} className="flex gap-2">
-                      <button 
-                        onClick={() => selectRoutineForDay(routine.id)}
-                        className="flex-grow py-4 px-5 bg-black/40 border border-white/10 rounded-2xl flex items-center justify-between hover:bg-white/5 hover:border-emerald-400/50 transition-colors"
-                       >
-                        <div className="text-lg font-semibold text-gray-200">{routine.title}</div>
-                        <div className="text-sm text-gray-500">{routine.exercises?.filter(e => e.isActive !== false).length || 0} ejercicios</div>
-                      </button>
+                <div className="space-y-5 px-4 text-left">
+                  {activeGroupSections.map((section) => (
+                    <div key={section.key} className="space-y-2.5">
+                      {showActiveGroupUI && (
+                        <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300/80 px-1 flex items-center gap-1.5">
+                          <FolderOpen className="w-3.5 h-3.5" /> {section.label}
+                        </div>
+                      )}
+                      {section.routines.map((routine: Routine) => (
+                        <div key={routine.id} className="flex gap-2">
+                          <button 
+                            onClick={() => selectRoutineForDay(routine.id)}
+                            className="flex-grow py-4 px-5 bg-black/40 border border-white/10 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/5 hover:border-emerald-400/50 transition-colors cursor-pointer"
+                           >
+                            <div className="text-base font-semibold text-gray-200 text-left">{routine.title}</div>
+                            <div className="text-xs text-gray-500 whitespace-nowrap tabular-nums">{routine.exercises?.filter(e => e.isActive !== false).length || 0} ej.</div>
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   ))}
                 </div>
@@ -1585,11 +1792,61 @@ export default function App() {
               )}
             </div>
 
+            {showActiveGroupUI && (
+              <div className="mb-5 bg-black/30 border border-white/10 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-300/90 flex items-center gap-1.5">
+                    <FolderOpen className="w-3.5 h-3.5" /> Filtrar por Set
+                  </span>
+                  <span className="text-[11px] text-gray-400">
+                    {validSelectedExportLabels.length > 0
+                      ? validSelectedExportLabels.join(', ')
+                      : 'Todos'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedExportGroups([])}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      validSelectedExportGroups.length === 0
+                        ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-300'
+                        : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    Todos
+                  </button>
+                  {activeGroupSections.map((section) => {
+                    const isPicked = validSelectedExportGroups.includes(section.key);
+                    return (
+                      <button
+                        key={section.key}
+                        type="button"
+                        onClick={() => toggleExportGroup(section.key)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer tabular-nums ${
+                          isPicked
+                            ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-300'
+                            : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        {section.label} ({section.routines.length})
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-gray-500">
+                  Aplica a Reporte PDF, CSV y Plantillas de Rutinas. El respaldo JSON siempre guarda todo completo.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-4">
               <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-white">Reporte PDF</span>
-                  <span className="text-xs text-gray-400 ml-auto">Ideal para leer</span>
+                  <span className="text-xs text-gray-400 ml-auto">
+                    {validSelectedExportLabels.length > 0 ? validSelectedExportLabels.join(', ') : 'Ideal para leer'}
+                  </span>
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => executeExport('pdf', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
@@ -1600,7 +1857,9 @@ export default function App() {
               <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-white">Solo CSV</span>
-                  <span className="text-xs text-gray-400 ml-auto">Para Excel</span>
+                  <span className="text-xs text-gray-400 ml-auto">
+                    {validSelectedExportLabels.length > 0 ? validSelectedExportLabels.join(', ') : 'Para Excel'}
+                  </span>
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => executeExport('csv', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
@@ -1611,7 +1870,7 @@ export default function App() {
               <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-white">Solo JSON</span>
-                  <span className="text-xs text-gray-400 ml-auto">Para restaurar</span>
+                  <span className="text-xs text-gray-400 ml-auto">Respaldo completo</span>
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => executeExport('json', 'share')} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/30 transition text-sm font-semibold">Compartir</button>
@@ -1620,13 +1879,48 @@ export default function App() {
               </div>
               
               <div className="pt-6 mt-4 border-t border-white/10">
-                <h3 className="text-lg font-bold mb-2">Plantillas de Rutinas</h3>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-lg font-bold">Plantillas de Rutinas</h3>
+                  {validSelectedExportLabels.length > 0 && (
+                    <span className="text-xs font-semibold text-emerald-300 bg-emerald-400/10 border border-emerald-400/25 px-2 py-0.5 rounded-md">
+                      {validSelectedExportLabels.join(', ')}
+                    </span>
+                  )}
+                </div>
                 <p className="text-sm text-gray-400 mb-4">
-                  Descargá un listado limpio con los ejercicios de tus rutinas activas.
+                  {validSelectedExportLabels.length > 0
+                    ? `Descargá el PDF de plantillas únicamente para: ${validSelectedExportLabels.join(', ')}.`
+                    : 'Descargá un listado limpio con los ejercicios de todas tus rutinas activas.'}
                 </p>
                 <div className="flex gap-2 mb-4">
-                  <button onClick={() => { exportRoutinesPDF(routineConfig, 'share', 'active'); closeExportModal(); }} className="flex-1 py-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl hover:bg-emerald-500/30 transition font-semibold">Compartir</button>
-                  <button onClick={() => { exportRoutinesPDF(routineConfig, 'download', 'active'); closeExportModal(); }} className="flex-1 py-3 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/30 transition font-semibold">Descargar</button>
+                  <button
+                    onClick={() => {
+                      exportRoutinesPDF(
+                        routineConfig,
+                        'share',
+                        'active',
+                        validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
+                      );
+                      closeExportModal();
+                    }}
+                    className="flex-1 py-3 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl hover:bg-emerald-500/30 transition font-semibold"
+                  >
+                    Compartir
+                  </button>
+                  <button
+                    onClick={() => {
+                      exportRoutinesPDF(
+                        routineConfig,
+                        'download',
+                        'active',
+                        validSelectedExportGroups.length > 0 ? validSelectedExportGroups : undefined
+                      );
+                      closeExportModal();
+                    }}
+                    className="flex-1 py-3 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-xl hover:bg-blue-500/30 transition font-semibold"
+                  >
+                    Descargar
+                  </button>
                 </div>
               </div>
 
@@ -1648,9 +1942,58 @@ export default function App() {
                     <p className="text-sm text-gray-400">
                       Exportá por separado las plantillas archivadas y sus registros (según el rango elegido arriba).
                     </p>
+
+                    {archivedGroupSections.length > 1 && (
+                      <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-amber-300/90">Filtrar Set archivado:</span>
+                          <span className="text-gray-400">
+                            {validSelectedArchivedExportLabels.length > 0
+                              ? validSelectedArchivedExportLabels.join(', ')
+                              : 'Todos'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedArchivedExportGroups([])}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                              validSelectedArchivedExportGroups.length === 0
+                                ? 'bg-amber-400/20 border-amber-400/50 text-amber-300'
+                                : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'
+                            }`}
+                          >
+                            Todos
+                          </button>
+                          {archivedGroupSections.map((section) => {
+                            const isPicked = validSelectedArchivedExportGroups.includes(section.key);
+                            return (
+                              <button
+                                key={section.key}
+                                type="button"
+                                onClick={() => toggleArchivedExportGroup(section.key)}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer tabular-nums ${
+                                  isPicked
+                                    ? 'bg-amber-400/20 border-amber-400/50 text-amber-300'
+                                    : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'
+                                }`}
+                              >
+                                {section.label} ({section.routines.length})
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-white text-sm">Plantillas Archivadas (PDF)</span>
+                        {validSelectedArchivedExportLabels.length > 0 && (
+                          <span className="text-xs text-amber-300/80 ml-auto">
+                            {validSelectedArchivedExportLabels.join(', ')}
+                          </span>
+                        )}
                       </div>
                       <div className="flex gap-2">
                         <button onClick={() => executeArchivedExport('templates_pdf', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>
@@ -1660,6 +2003,11 @@ export default function App() {
                     <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-white text-sm">Registros Archivadas (PDF)</span>
+                        {validSelectedArchivedExportLabels.length > 0 && (
+                          <span className="text-xs text-amber-300/80 ml-auto">
+                            {validSelectedArchivedExportLabels.join(', ')}
+                          </span>
+                        )}
                       </div>
                       <div className="flex gap-2">
                         <button onClick={() => executeArchivedExport('logs_pdf', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>
@@ -1669,6 +2017,11 @@ export default function App() {
                     <div className="bg-amber-500/5 border border-amber-400/20 rounded-xl p-3.5 space-y-2.5">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-white text-sm">Registros Archivadas (CSV)</span>
+                        {validSelectedArchivedExportLabels.length > 0 && (
+                          <span className="text-xs text-amber-300/80 ml-auto">
+                            {validSelectedArchivedExportLabels.join(', ')}
+                          </span>
+                        )}
                       </div>
                       <div className="flex gap-2">
                         <button onClick={() => executeArchivedExport('logs_csv', 'share')} className="flex-1 py-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 transition text-sm font-semibold">Compartir</button>

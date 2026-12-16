@@ -1,6 +1,15 @@
 import { DropSetEntry, RoutineConfig, Exercise } from '../types';
 import { getMasterExercises, saveRoutineConfig } from './storage';
-import { groupExercisesIntoBlocks, formatTargetSummary, formatDropsChain, hasRecordedDrops, normalizeDropSets } from './routineBlocks';
+import {
+    groupExercisesIntoBlocks,
+    formatTargetSummary,
+    formatDropsChain,
+    hasRecordedDrops,
+    normalizeDropSets,
+    resolveRoutineGroup,
+    groupRoutinesBySet,
+    formatGroupsSlug
+} from './routineBlocks';
 import { DEFAULT_ROUTINE } from '../constants';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -158,44 +167,72 @@ function sortExKeysByRoutine(exKeys: string[], routineId: string | undefined, cu
 export function exportRoutinesPDF(
     currentRoutine: RoutineConfig,
     action: 'share' | 'download' = 'share',
-    scope: 'active' | 'archived' = 'active'
+    scope: 'active' | 'archived' = 'active',
+    selectedGroupKeys?: string[]
 ) {
-    const routinesToExport = Object.values(currentRoutine).filter(r =>
-        scope === 'archived' ? Boolean(r.archived) : !r.archived
-    );
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const routinesToExport = Object.values(currentRoutine).filter(r => {
+        const matchesScope = scope === 'archived' ? Boolean(r.archived) : !r.archived;
+        if (!matchesScope) return false;
+        if (hasGroupFilter && selectedGroupKeys) {
+            return selectedGroupKeys.includes(resolveRoutineGroup(r).key);
+        }
+        return true;
+    });
 
     if (routinesToExport.length === 0) {
         alert(
-            scope === 'archived'
-                ? 'No tenés rutinas archivadas para exportar.'
-                : 'No tenés rutinas activas para exportar.'
+            hasGroupFilter
+                ? 'No hay rutinas en los Sets seleccionados para exportar.'
+                : scope === 'archived'
+                    ? 'No tenés rutinas archivadas para exportar.'
+                    : 'No tenés rutinas activas para exportar.'
         );
         return;
     }
 
+    const sections = groupRoutinesBySet(routinesToExport);
+    const groupLabels = sections.map(s => s.label);
+    const groupLabelsText = groupLabels.join(', ');
+    const showGroupHeaders = sections.length > 1;
+
     const doc = new jsPDF();
     
     doc.setFontSize(18);
-    doc.text(
-        scope === 'archived' ? "Rutinas Archivadas (Plantillas)" : "Mis Rutinas Activas (Plantillas)",
-        14,
-        22
-    );
+    const baseTitle = scope === 'archived'
+        ? (hasGroupFilter ? `Plantillas Archivadas - ${groupLabelsText}` : "Rutinas Archivadas (Plantillas)")
+        : (hasGroupFilter ? `Plantillas de Rutinas - ${groupLabelsText}` : "Mis Rutinas Activas (Plantillas)");
+    doc.text(baseTitle, 14, 22);
     
     let currentY = 32;
 
-    routinesToExport.forEach(routine => {
-        if (currentY > 255) {
-            doc.addPage();
-            currentY = 20;
+    sections.forEach(section => {
+        if (showGroupHeaders) {
+            if (currentY > 245) {
+                doc.addPage();
+                currentY = 20;
+            }
+            doc.setFillColor(232, 244, 240);
+            doc.rect(14, currentY - 5, 182, 8, 'F');
+            doc.setFontSize(11);
+            doc.setTextColor(20, 83, 45);
+            doc.text(`${section.label.toUpperCase()} (${section.routines.length})`, 17, currentY + 0.5);
+            doc.setTextColor(0, 0, 0);
+            currentY += 10;
         }
-        
-        doc.setFontSize(14);
-        doc.text(routine.title, 14, currentY);
 
-        const activeExs = (routine.exercises || []).filter(ex => ex.isActive !== false);
-        const blocks = groupExercisesIntoBlocks(activeExs, routine.supersets);
-        const tableData: any[] = [];
+        section.routines.forEach(routine => {
+            if (currentY > 255) {
+                doc.addPage();
+                currentY = 20;
+            }
+            
+            doc.setFontSize(14);
+            doc.text(routine.title, 14, currentY);
+
+            const activeExs = (routine.exercises || []).filter(ex => ex.isActive !== false);
+            const blocks = groupExercisesIntoBlocks(activeExs, routine.supersets);
+            const tableData: any[] = [];
 
         blocks.forEach(block => {
             if (block.type === 'superset') {
@@ -285,18 +322,25 @@ export function exportRoutinesPDF(
             }
         });
         
-        currentY = (doc as any).lastAutoTable.finalY + 15;
+            currentY = (doc as any).lastAutoTable.finalY + 15;
+        });
     });
 
+    const todayIso = new Date().toISOString().split('T')[0];
+    const slug = hasGroupFilter ? formatGroupsSlug(groupLabels) : '';
     const fileName = scope === 'archived'
-        ? `plantillas_archivadas_${new Date().toISOString().split('T')[0]}.pdf`
-        : `plantillas_rutinas_${new Date().toISOString().split('T')[0]}.pdf`;
+        ? (slug ? `plantillas_archivadas_${slug}_${todayIso}.pdf` : `plantillas_archivadas_${todayIso}.pdf`)
+        : (slug ? `plantillas_${slug}_${todayIso}.pdf` : `plantillas_rutinas_${todayIso}.pdf`);
     const blob = doc.output('blob');
     processFile(fileName, blob, action);
 }
 
-export function exportArchivedRoutinesPDF(currentRoutine: RoutineConfig, action: 'share' | 'download' = 'share') {
-    exportRoutinesPDF(currentRoutine, action, 'archived');
+export function exportArchivedRoutinesPDF(
+    currentRoutine: RoutineConfig,
+    action: 'share' | 'download' = 'share',
+    selectedGroupKeys?: string[]
+) {
+    exportRoutinesPDF(currentRoutine, action, 'archived', selectedGroupKeys);
 }
 
 export function exportPDF(
@@ -304,21 +348,43 @@ export function exportPDF(
     startStr?: string,
     endStr?: string,
     action: 'share' | 'download' = 'share',
-    onlyArchived = false
+    onlyArchived = false,
+    selectedGroupKeys?: string[]
 ) {
-    const archivedIds = onlyArchived
-        ? new Set(Object.values(currentRoutine).filter(r => Boolean(r.archived)).map(r => r.id))
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const shouldFilterRoutines = onlyArchived || hasGroupFilter;
+    const matchedRoutines = shouldFilterRoutines
+        ? Object.values(currentRoutine).filter(r => {
+              const matchesArchive = onlyArchived ? Boolean(r.archived) : !r.archived;
+              if (!matchesArchive) return false;
+              if (hasGroupFilter && selectedGroupKeys) {
+                  return selectedGroupKeys.includes(resolveRoutineGroup(r).key);
+              }
+              return true;
+          })
         : null;
+    const allowedRoutineIds = matchedRoutines ? new Set(matchedRoutines.map(r => r.id)) : null;
 
-    if (onlyArchived && archivedIds && archivedIds.size === 0) {
-        alert("No tenés rutinas archivadas para exportar.");
+    if (shouldFilterRoutines && allowedRoutineIds && allowedRoutineIds.size === 0) {
+        alert(
+            hasGroupFilter
+                ? "No hay rutinas en los Sets seleccionados para exportar."
+                : "No tenés rutinas archivadas para exportar."
+        );
         return;
     }
+
+    const groupLabels = matchedRoutines && hasGroupFilter
+        ? groupRoutinesBySet(matchedRoutines).map(s => s.label)
+        : [];
 
     const doc = new jsPDF();
     
     doc.setFontSize(18);
-    doc.text(onlyArchived ? "Registros de Rutinas Archivadas" : "Reporte de Entrenamientos", 14, 22);
+    const reportTitle = onlyArchived
+        ? (groupLabels.length > 0 ? `Registros Archivadas - ${groupLabels.join(', ')}` : "Registros de Rutinas Archivadas")
+        : (groupLabels.length > 0 ? `Reporte de Entrenamientos - ${groupLabels.join(', ')}` : "Reporte de Entrenamientos");
+    doc.text(reportTitle, 14, 22);
     
     if (startStr && endStr) {
         doc.setFontSize(12);
@@ -342,7 +408,7 @@ export function exportPDF(
         if (endStr && dateStr > endStr) return;
 
         const data = JSON.parse(localStorage.getItem(key) || '{}');
-        if (archivedIds && (!data.routineId || !archivedIds.has(data.routineId))) return;
+        if (allowedRoutineIds && (!data.routineId || !allowedRoutineIds.has(data.routineId))) return;
 
         const rawExKeys = Object.keys(data).filter(k => !['_day_note_', 'calories', 'duration', 'avgHeartRate', 'maxHeartRate', 'routineId'].includes(k));
         
@@ -467,9 +533,11 @@ export function exportPDF(
 
     if (!hasData) {
         alert(
-            onlyArchived
-                ? "No hay registros de rutinas archivadas en este rango."
-                : "No hay datos guardados para exportar en este rango."
+            hasGroupFilter
+                ? "No hay registros para los Sets seleccionados en este rango."
+                : onlyArchived
+                    ? "No hay registros de rutinas archivadas en este rango."
+                    : "No hay datos guardados para exportar en este rango."
         );
         return;
     }
@@ -483,9 +551,11 @@ export function exportPDF(
         styles: { fontSize: 9.5 }
     });
 
+    const todayIso = new Date().toISOString().split('T')[0];
+    const slug = groupLabels.length > 0 ? formatGroupsSlug(groupLabels) : '';
     const fileName = onlyArchived
-        ? `gym_archivadas_registros_${new Date().toISOString().split('T')[0]}.pdf`
-        : `gym_export_${new Date().toISOString().split('T')[0]}.pdf`;
+        ? (slug ? `gym_archivadas_${slug}_${todayIso}.pdf` : `gym_archivadas_registros_${todayIso}.pdf`)
+        : (slug ? `gym_export_${slug}_${todayIso}.pdf` : `gym_export_${todayIso}.pdf`);
     const blob = doc.output('blob');
     processFile(fileName, blob, action);
 }
@@ -494,9 +564,10 @@ export function exportArchivedPDF(
     currentRoutine: RoutineConfig,
     startStr?: string,
     endStr?: string,
-    action: 'share' | 'download' = 'share'
+    action: 'share' | 'download' = 'share',
+    selectedGroupKeys?: string[]
 ) {
-    exportPDF(currentRoutine, startStr, endStr, action, true);
+    exportPDF(currentRoutine, startStr, endStr, action, true, selectedGroupKeys);
 }
 
 export function exportCSV(
@@ -504,16 +575,35 @@ export function exportCSV(
     startStr?: string,
     endStr?: string,
     action: 'share' | 'download' = 'share',
-    onlyArchived = false
+    onlyArchived = false,
+    selectedGroupKeys?: string[]
 ) {
-    const archivedIds = onlyArchived
-        ? new Set(Object.values(currentRoutine).filter(r => Boolean(r.archived)).map(r => r.id))
+    const hasGroupFilter = Boolean(selectedGroupKeys && selectedGroupKeys.length > 0);
+    const shouldFilterRoutines = onlyArchived || hasGroupFilter;
+    const matchedRoutines = shouldFilterRoutines
+        ? Object.values(currentRoutine).filter(r => {
+              const matchesArchive = onlyArchived ? Boolean(r.archived) : !r.archived;
+              if (!matchesArchive) return false;
+              if (hasGroupFilter && selectedGroupKeys) {
+                  return selectedGroupKeys.includes(resolveRoutineGroup(r).key);
+              }
+              return true;
+          })
         : null;
+    const allowedRoutineIds = matchedRoutines ? new Set(matchedRoutines.map(r => r.id)) : null;
 
-    if (onlyArchived && archivedIds && archivedIds.size === 0) {
-        alert("No tenés rutinas archivadas para exportar.");
+    if (shouldFilterRoutines && allowedRoutineIds && allowedRoutineIds.size === 0) {
+        alert(
+            hasGroupFilter
+                ? "No hay rutinas en los Sets seleccionados para exportar."
+                : "No tenés rutinas archivadas para exportar."
+        );
         return;
     }
+
+    const groupLabels = matchedRoutines && hasGroupFilter
+        ? groupRoutinesBySet(matchedRoutines).map(s => s.label)
+        : [];
 
     let csvRows: string[] = [];
     const header = "Fecha,Superserie,Ejercicio,Serie,Repeticiones,Peso (kg),Tiempo (s),Drop Set,Objetivo,Notas,Nota General,Calorías,Duración,FC Promedio,FC Máxima";
@@ -529,7 +619,7 @@ export function exportCSV(
         if (endStr && dateStr > endStr) return;
 
         const data = JSON.parse(localStorage.getItem(key) || '{}');
-        if (archivedIds && (!data.routineId || !archivedIds.has(data.routineId))) return;
+        if (allowedRoutineIds && (!data.routineId || !allowedRoutineIds.has(data.routineId))) return;
 
         const dayNoteRaw = data._day_note_ || '';
         const calories = data.calories || '';
@@ -630,18 +720,20 @@ export function exportCSV(
 
     if (csvRows.length === 0) {
         alert(
-            onlyArchived
-                ? "No hay registros de rutinas archivadas en este rango."
-                : "No hay datos guardados para exportar."
+            hasGroupFilter
+                ? "No hay registros para los Sets seleccionados en este rango."
+                : onlyArchived
+                    ? "No hay registros de rutinas archivadas en este rango."
+                    : "No hay datos guardados para exportar."
         );
         return;
     }
 
     let csvContent = header + "\n" + csvRows.join("\n");
     
-    // En el CSV general embebemos toda la configuración y maestro; en el CSV solo de archivadas
-    // omitimos los bloques de configuración para no pisar rutinas activas si se reimporta.
-    if (!onlyArchived) {
+    // En el CSV general sin filtro embebemos toda la configuración y maestro;
+    // en exportaciones parciales (por Set o solo archivadas) los omitimos para no pisar rutinas al reimportar.
+    if (!shouldFilterRoutines) {
         csvContent += "\n---ROUTINE_CONFIG---\n";
         csvContent += JSON.stringify(currentRoutine);
         
@@ -649,10 +741,12 @@ export function exportCSV(
         csvContent += JSON.stringify(getMasterExercises());
     }
 
+    const todayIso = new Date().toISOString().split('T')[0];
+    const slug = groupLabels.length > 0 ? formatGroupsSlug(groupLabels) : '';
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const fileName = onlyArchived
-        ? `gym_archivadas_registros_${new Date().toISOString().split('T')[0]}.csv`
-        : `gym_export_${new Date().toISOString().split('T')[0]}.csv`;
+        ? (slug ? `gym_archivadas_${slug}_${todayIso}.csv` : `gym_archivadas_registros_${todayIso}.csv`)
+        : (slug ? `gym_export_${slug}_${todayIso}.csv` : `gym_export_${todayIso}.csv`);
     processFile(fileName, blob, action);
 }
 
@@ -660,14 +754,15 @@ export function exportArchivedCSV(
     currentRoutine: RoutineConfig,
     startStr?: string,
     endStr?: string,
-    action: 'share' | 'download' = 'share'
+    action: 'share' | 'download' = 'share',
+    selectedGroupKeys?: string[]
 ) {
-    exportCSV(currentRoutine, startStr, endStr, action, true);
+    exportCSV(currentRoutine, startStr, endStr, action, true, selectedGroupKeys);
 }
 
 export function exportJSON(currentRoutine: RoutineConfig, startStr?: string, endStr?: string, action: 'share' | 'download' = 'share') {
     const dataToExport: any = {
-        version: "v12.4",
+        version: "v13.0",
         routine: currentRoutine,
         master_exercises: getMasterExercises(),
         logs: {}
